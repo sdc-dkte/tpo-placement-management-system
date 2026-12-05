@@ -1,7 +1,7 @@
 
 const crypto = require("crypto");
 const bcrypt = require("bcrypt");
-const { parse } = require("csv-parse/sync");
+const { readImportFile } = require("../utils/academicImportFile");
 const prisma = require("../prismaClient");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -264,7 +264,7 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
         });
 
         if (!row || !row.rowData) {
-            throw new Error("Saved CSV row data is unavailable.");
+            throw new Error("Saved import row data is unavailable.");
         }
 
         const result = validateRow(row.rowData, departmentsByCode);
@@ -404,75 +404,113 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
     }
 };
 
+async function readImportRequest(req, res) {
+    try {
+        return await readImportFile(req.file);
+    } catch (error) {
+        res.status(400).json({
+            success: false,
+            message: error.message,
+            missingHeaders: error.missingHeaders,
+        });
+        return null;
+    }
+}
+
+async function getDepartmentsByCode() {
+    const departments = await prisma.department.findMany();
+    return new Map(departments.map((department) => [department.code.toUpperCase(), department]));
+}
+
+async function validateImport(req, res, next) {
+    const records = await readImportRequest(req, res);
+    if (!records) return;
+
+    try {
+        const departments = await getDepartmentsByCode();
+        const results = records.map((record) => validateRow(record, departments));
+        const valid = results.flatMap(({ data }) => data ? [data] : []);
+        const [users, students] = await Promise.all([
+            prisma.user.findMany({
+                where: { email: { in: [...new Set(valid.map(({ email }) => email))] } },
+                select: { email: true },
+            }),
+            prisma.student.findMany({
+                where: { PRN: { in: [...new Set(valid.map(({ PRN }) => PRN))] } },
+                select: { PRN: true },
+            }),
+        ]);
+        const emails = new Set(users.map(({ email }) => email));
+        const prns = new Set(students.map(({ PRN }) => PRN));
+        const failedRows = [];
+        results.forEach(({ data, error, PRN }, index) => {
+            let errorMessage = error;
+            if (data) {
+                if (emails.has(data.email)) errorMessage = "Email is already registered or repeated in the file.";
+                else if (prns.has(data.PRN)) errorMessage = "PRN is already registered or repeated in the file.";
+                else {
+                    emails.add(data.email);
+                    prns.add(data.PRN);
+                }
+            }
+            if (errorMessage) {
+                failedRows.push({ rowNumber: index + 1, PRN: data?.PRN ?? PRN ?? null, errorMessage });
+            }
+        });
+        return res.json({
+            success: true,
+            totalRows: records.length,
+            validRows: records.length - failedRows.length,
+            failedRows,
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+async function listImportBatches(req, res, next) {
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 20);
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) ||
+        limit < 1 || limit > 100 || skip > 2_147_483_647) {
+        return res.status(400).json({ success: false, message: "Invalid import history pagination." });
+    }
+
+    try {
+        const where = { importedByUserId: req.user.id };
+        const [batches, total] = await prisma.$transaction([
+            prisma.academicImportBatch.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: [{ importedAt: "desc" }, { id: "desc" }],
+                select: {
+                    id: true, fileName: true, status: true, totalRows: true,
+                    successfulRows: true, failedRows: true, importedAt: true,
+                    startedAt: true, completedAt: true,
+                },
+            }),
+            prisma.academicImportBatch.count({ where }),
+        ]);
+        return res.json({
+            success: true,
+            batches,
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
+
 const importStudents = async (req, res) => {
     let batchId;
 
     try {
-        if (!req.file) {
-            return res.status(400).json({
-                success: false,
-                message: "Please upload a CSV file in the 'file' field.",
-            });
-        }
+        const records = await readImportRequest(req, res);
+        if (!records) return;
 
-        let records;
-
-        try {
-            records = parse(req.file.buffer, {
-                columns: true,
-                skip_empty_lines: true,
-                trim: true,
-                bom: true,
-            });
-        } catch (error) {
-            return res.status(400).json({
-                success: false,
-                message: `Invalid CSV file: ${error.message}`,
-            });
-        }
-
-        if (records.length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "The CSV file has no data rows.",
-            });
-        }
-
-        const departments = await prisma.department.findMany();
-        const departmentsByCode = new Map(
-            departments.map((department) => [
-                department.code.toUpperCase(),
-                department,
-            ])
-        );
-
-        // Validate required headers before creating the batch.
-        const requiredHeaders = [
-            "PRN",
-            "name",
-            "email",
-            "departmentCode",
-            "graduationYear",
-            "academicPathway",
-            "CGPA",
-            "tenthPercentage",
-            "twelfthPercentage",
-            "diplomaPercentage",
-            "activeBacklogs",
-        ];
-
-        const headers = Object.keys(records[0]);
-        const missingHeaders = requiredHeaders.filter(
-            (header) => !headers.includes(header)
-        );
-
-        if (missingHeaders.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: "CSV is missing required columns.",
-                missingHeaders,
-            });
-        }
+        const departmentsByCode = await getDepartmentsByCode();
 
         // Persist the batch and every source row before processing.
 
@@ -497,6 +535,7 @@ const importStudents = async (req, res) => {
             },
             include: {
                 rows: {
+                    orderBy: { rowNumber: "asc" },
                     select: {
                         id: true,
                         rowNumber: true,
@@ -1170,6 +1209,8 @@ async function recoverImportBatch(req, res) {
 
 module.exports = {
     importStudents,
+    validateImport,
+    listImportBatches,
     getImportBatchStatus,
     retryImportBatch,
     recoverImportBatch
