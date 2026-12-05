@@ -11,6 +11,9 @@ const createTransporter = () => {
         host: SMTP_HOST,
         port: Number(SMTP_PORT),
         secure: Number(SMTP_PORT) === 465,
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 30_000,
         auth: {
             user: SMTP_USER,
             pass: SMTP_PASS,
@@ -34,4 +37,4 @@ const sendEmail = async ({ to, subject, text, html }) => {
     });
 };
 
-module.exports = { sendEmail };
+module.exports = { createTransporter, sendEmail };
