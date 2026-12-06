@@ -1,7 +1,7 @@
 
 const crypto = require("crypto");
 const bcrypt = require("bcrypt");
-const { parse } = require("csv-parse/sync");
+const { readImportFile } = require("../utils/academicImportFile");
 const prisma = require("../prismaClient");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,13 +29,13 @@ const toPercentage = (value) => {
     }
 
     const normalizedValue = String(value).trim().replace(/%$/, "");
-    const n = Number(normalizedValue);
+    const n = normalizedValue.trim() ? Number(normalizedValue) : NaN;
 
     return Number.isFinite(n) ? n : NaN;
 };
 
 const generateTempPassword = () =>
-    crypto.randomBytes(6).toString("base64url") + "#7";
+    crypto.randomBytes(16).toString("base64url") + "#7";
 
 const validateRow = (row, departmentsByCode) => {
     const PRN = (row.PRN || "")
@@ -46,6 +46,7 @@ const validateRow = (row, departmentsByCode) => {
     const departmentCode = (row.departmentCode || "").trim().toUpperCase();
     const pathway = (row.academicPathway || "").trim().toUpperCase();
 
+    if (row.invalidCell) return { error: "Invalid Excel value in " + row.invalidCell + ".", PRN };
     if (!PRN) return { error: "PRN is required." };
 
     if (!name) return { error: "Name is required.", PRN };
@@ -213,7 +214,16 @@ const refreshBatchSummary = async (batchId, expectedToken) => {
     };
 };
 
-const processImportRow = async (batchId, rowId, departmentsByCode) => {
+function trackDuplicates(data, emails, prns) {
+    const conflicts = [];
+    if (emails.has(data.email)) conflicts.push("Email is already registered or repeated in the file.");
+    if (prns.has(data.PRN)) conflicts.push("PRN is already registered or repeated in the file.");
+    emails.add(data.email);
+    prns.add(data.PRN);
+    return conflicts.join(" ");
+}
+
+const processImportRow = async (batchId, rowId, departmentsByCode, batchToken, seen) => {
 
     const processingToken = crypto.randomUUID();
     const now = new Date();
@@ -225,6 +235,7 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
         where: {
             id: rowId,
             batchId,
+            batch: { processingToken: batchToken },
             OR: [
                 {
                     status: "PENDING",
@@ -264,7 +275,7 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
         });
 
         if (!row || !row.rowData) {
-            throw new Error("Saved CSV row data is unavailable.");
+            throw new Error("Saved import row data is unavailable.");
         }
 
         const result = validateRow(row.rowData, departmentsByCode);
@@ -274,11 +285,20 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
         }
 
         const d = result.data;
+        if (seen) {
+            const duplicate = trackDuplicates(d, seen.emails, seen.prns);
+            if (duplicate) throw new Error(duplicate);
+        }
         const tempPassword = generateTempPassword();
         const passwordHash = await bcrypt.hash(tempPassword, 10);
 
         const student = await prisma.$transaction(async (tx) => {
-            // Check ownership inside the transaction before creating the account.
+            // Hold the batch lock through the row commit and renew the current lease.
+            const lease = await tx.academicImportBatch.updateMany({
+                where: { id: batchId, processingToken: batchToken },
+                data: { processingStartedAt: new Date() },
+            });
+            if (!lease.count) throw new Error("Import batch ownership was lost.");
 
             const ownedRows = await tx.$queryRaw`
                 SELECT id
@@ -378,6 +398,7 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
 
         const failedUpdate = await prisma.academicImportRow.updateMany({
             where: {
+                batch: { processingToken: batchToken },
                 id: rowId,
                 batchId,
                 status: "PROCESSING",
@@ -404,79 +425,113 @@ const processImportRow = async (batchId, rowId, departmentsByCode) => {
     }
 };
 
-const importStudents = async (req, res) => {
-    let batchId;
+async function readImportRequest(req, res) {
+    try {
+        return await readImportFile(req.file);
+    } catch (error) {
+        res.status(400).json({
+            success: false,
+            message: error.message,
+            missingHeaders: error.missingHeaders,
+        });
+        return null;
+    }
+}
+
+async function getDepartmentsByCode() {
+    const departments = await prisma.department.findMany();
+    return new Map(departments.map((department) => [department.code.toUpperCase(), department]));
+}
+
+async function validateImport(req, res, next) {
+    const records = await readImportRequest(req, res);
+    if (!records) return;
 
     try {
-        if (!req.file) {
-            return res.status(400).json({
-                success: false,
-                message: "Please upload a CSV file in the 'file' field.",
-            });
-        }
+        const departments = await getDepartmentsByCode();
+        const results = records.map(({ record }) => validateRow(record, departments));
+        const valid = results.flatMap(({ data }) => data ? [data] : []);
+        const [users, students] = await Promise.all([
+            prisma.user.findMany({
+                where: { email: { in: [...new Set(valid.map(({ email }) => email))] } },
+                select: { email: true },
+            }),
+            prisma.student.findMany({
+                where: { PRN: { in: [...new Set(valid.map(({ PRN }) => PRN))] } },
+                select: { PRN: true },
+            }),
+        ]);
+        const emails = new Set(users.map(({ email }) => email));
+        const prns = new Set(students.map(({ PRN }) => PRN));
+        const failedRows = [];
+        results.forEach(({ data, error, PRN }, index) => {
+            let errorMessage = error;
+            if (data) {
+                errorMessage = trackDuplicates(data, emails, prns);
+            }
+            if (errorMessage) {
+                failedRows.push({ rowNumber: records[index].rowNumber, PRN: data?.PRN ?? PRN ?? null, errorMessage });
+            }
+        });
+        return res.json({
+            success: true,
+            totalRows: records.length,
+            validRows: records.length - failedRows.length,
+            failedRows,
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
 
-        let records;
+async function listImportBatches(req, res, next) {
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 20);
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) ||
+        limit < 1 || limit > 100 || skip > 2_147_483_647) {
+        return res.status(400).json({ success: false, message: "Invalid import history pagination." });
+    }
 
-        try {
-            records = parse(req.file.buffer, {
-                columns: true,
-                skip_empty_lines: true,
-                trim: true,
-                bom: true,
-            });
-        } catch (error) {
-            return res.status(400).json({
-                success: false,
-                message: `Invalid CSV file: ${error.message}`,
-            });
-        }
+    try {
+        const where = { importedByUserId: req.user.id };
+        const [batches, total] = await prisma.$transaction([
+            prisma.academicImportBatch.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: [{ importedAt: "desc" }, { id: "desc" }],
+                select: {
+                    id: true, fileName: true, status: true, totalRows: true,
+                    successfulRows: true, failedRows: true, importedAt: true,
+                    startedAt: true, completedAt: true,
+                },
+            }),
+            prisma.academicImportBatch.count({ where }),
+        ]);
+        return res.json({
+            success: true,
+            batches,
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
 
-        if (records.length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "The CSV file has no data rows.",
-            });
-        }
+const importStudents = async (req, res) => {
+    let batchId;
+    let batchProcessingToken;
 
-        const departments = await prisma.department.findMany();
-        const departmentsByCode = new Map(
-            departments.map((department) => [
-                department.code.toUpperCase(),
-                department,
-            ])
-        );
+    try {
+        const records = await readImportRequest(req, res);
+        if (!records) return;
 
-        // Validate required headers before creating the batch.
-        const requiredHeaders = [
-            "PRN",
-            "name",
-            "email",
-            "departmentCode",
-            "graduationYear",
-            "academicPathway",
-            "CGPA",
-            "tenthPercentage",
-            "twelfthPercentage",
-            "diplomaPercentage",
-            "activeBacklogs",
-        ];
-
-        const headers = Object.keys(records[0]);
-        const missingHeaders = requiredHeaders.filter(
-            (header) => !headers.includes(header)
-        );
-
-        if (missingHeaders.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: "CSV is missing required columns.",
-                missingHeaders,
-            });
-        }
+        const departmentsByCode = await getDepartmentsByCode();
 
         // Persist the batch and every source row before processing.
 
-        const batchProcessingToken = crypto.randomUUID();
+        batchProcessingToken = crypto.randomUUID();
 
         const batch = await prisma.academicImportBatch.create({
             data: {
@@ -487,8 +542,8 @@ const importStudents = async (req, res) => {
                 processingToken: batchProcessingToken,
                 processingStartedAt: new Date(),
                 rows: {
-                    create: records.map((record, index) => ({
-                        rowNumber: index + 1,
+                    create: records.map(({ record, rowNumber }) => ({
+                        rowNumber,
                         PRN: (record.PRN || "").trim() || null,
                         status: "PENDING",
                         rowData: record,
@@ -497,6 +552,7 @@ const importStudents = async (req, res) => {
             },
             include: {
                 rows: {
+                    orderBy: { rowNumber: "asc" },
                     select: {
                         id: true,
                         rowNumber: true,
@@ -509,12 +565,15 @@ const importStudents = async (req, res) => {
 
         batchId = batch.id;
         const credentials = [];
+        const seen = { emails: new Set(), prns: new Set() };
 
         for (const row of batch.rows) {
             const result = await processImportRow(
                 batch.id,
                 row.id,
-                departmentsByCode
+                departmentsByCode,
+                batchProcessingToken,
+                seen
             );
 
             if (result.credentials) {
@@ -554,6 +613,7 @@ const importStudents = async (req, res) => {
             orderBy: { rowNumber: "asc" },
         });
 
+        res.set("Cache-Control", "private, no-store");
         return res.status(200).json({
             success: true,
             message: `Import finished: ${summary.successfulRows} registered, ${summary.failedRows} failed.`,
@@ -571,15 +631,15 @@ const importStudents = async (req, res) => {
 
         // If a batch exists, preserve its persisted row state.
         // A later recovery action can inspect and resume unfinished rows.
-        if (batchId && recoveryToken) {
+        if (batchId && batchProcessingToken) {
             try {
-                await refreshBatchSummary(batchId, recoveryToken);
+                await refreshBatchSummary(batchId, batchProcessingToken);
 
                 const released = await prisma.academicImportBatch.updateMany({
                     where: {
                         id: batchId,
                         importedByUserId: req.user.id,
-                        processingToken: recoveryToken,
+                        processingToken: batchProcessingToken,
                     },
                     data: {
                         processingToken: null,
@@ -589,12 +649,12 @@ const importStudents = async (req, res) => {
 
                 if (released.count !== 1) {
                     console.warn(
-                        `Recovery batch ${batchId}: lease was not released because ownership changed.`
+                        `Import batch ${batchId}: lease was not released because ownership changed.`
                     );
                 }
             } catch (summaryError) {
                 console.error(
-                    "Unable to refresh or clean up recovery batch:",
+                    "Unable to refresh or clean up import batch:",
                     summaryError
                 );
             }
@@ -625,6 +685,7 @@ async function getImportBatchStatus(req, res) {
             select: {
                 id: true,
                 fileName: true,
+                importedByUserId: true,
                 status: true,
                 totalRows: true,
                 successfulRows: true,
@@ -655,12 +716,7 @@ async function getImportBatchStatus(req, res) {
         }
 
         // A batch should only be visible to its authorized importing TPO.
-        const importedBy = await prisma.academicImportBatch.findUnique({
-            where: { id: batchId },
-            select: { importedByUserId: true },
-        });
-
-        if (importedBy?.importedByUserId !== req.user?.id) {
+        if (batch.importedByUserId !== req.user?.id) {
             return res.status(403).json({
                 success: false,
                 message: "You are not authorized to view this import batch.",
@@ -713,6 +769,7 @@ async function retryImportBatch(req, res) {
                 id: true,
                 importedByUserId: true,
                 status: true,
+                updatedAt: true,
             },
         });
 
@@ -774,6 +831,7 @@ async function retryImportBatch(req, res) {
             where: {
                 id: batchId,
                 importedByUserId: req.user.id,
+                updatedAt: batch.updatedAt,
                 status: { not: "PROCESSING" },
                 processingToken: null,
             },
@@ -796,6 +854,7 @@ async function retryImportBatch(req, res) {
 
         const resetResult = await prisma.academicImportRow.updateMany({
             where: {
+                batch: { processingToken: retryToken },
                 batchId,
                 id: { in: failedRows.map((row) => row.id) },
                 status: "FAILED",
@@ -847,7 +906,8 @@ async function retryImportBatch(req, res) {
             const result = await processImportRow(
                 batchId,
                 row.id,
-                departmentsByCode
+                departmentsByCode,
+                retryToken
             );
 
             if (result?.skipped) {
@@ -901,7 +961,7 @@ async function retryImportBatch(req, res) {
         console.error("Retry import batch error:", error);
 
 
-        if (batchId) {
+        if (batchId && retryToken) {
             try {
                 await refreshBatchSummary(batchId, retryToken);
 
@@ -1038,6 +1098,7 @@ async function recoverImportBatch(req, res) {
 
         const reclaimed = await prisma.academicImportRow.updateMany({
             where: {
+                batch: { processingToken: recoveryToken },
                 batchId,
                 status: "PROCESSING",
                 processingStartedAt: { lt: cutoff },
@@ -1086,7 +1147,8 @@ async function recoverImportBatch(req, res) {
             const result = await processImportRow(
                 batchId,
                 row.id,
-                departmentsByCode
+                departmentsByCode,
+                recoveryToken
             );
 
             if (result?.success === true || result?.success === false) {
@@ -1170,6 +1232,8 @@ async function recoverImportBatch(req, res) {
 
 module.exports = {
     importStudents,
+    validateImport,
+    listImportBatches,
     getImportBatchStatus,
     retryImportBatch,
     recoverImportBatch
