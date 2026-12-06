@@ -1,148 +1,114 @@
 import React, { useState, useEffect } from "react";
-import { Mail, Edit3, Send, CheckCircle2, Clock, AlertCircle, Loader2 } from "lucide-react";
+import { Mail, Edit3, CheckCircle2, Clock, AlertCircle, Loader2 } from "lucide-react";
 import {
   getDriveEmailCampaignsApi,
   createEmailCampaignApi,
   updateEmailCampaignApi,
 } from "../../../api/drives";
+import { formatCTC, formatDriveDate } from "../../../utils/drives";
 
-/**
- * Nodemailer Automated Student Outreach Component
- * 
- * Manages official email communications sent to matching eligible students
- * with dynamic personalization tags: {{student_name}}, {{prn}}, {{company}}, {{ctc}}, {{venue}}.
- */
+function buildDefaults(drive) {
+  const company = drive?.company?.name || drive?.companyName || "Recruiting Partner";
+  const role = drive?.jobRole?.title || drive?.jobRoleTitle || drive?.title || "Graduate Trainee";
+  const ctc = drive?.packageLPA ? formatCTC(drive.packageLPA) : "As Announced";
+  const venue = drive?.venue || "DKTE Main Auditorium & Seminar Complex";
+  const date = formatDriveDate(drive?.driveDate, "Date to be announced");
+
+  return {
+    subject: `[DKTE Placements] Campus Drive: ${company} (${ctc})`,
+    body: `Dear {{student_name}} (PRN: {{prn}}),\n\nYou meet the academic criteria for the upcoming campus recruitment drive by ${company} for ${role} (${ctc}).\n\nSchedule: ${date}\nVenue: ${venue}\n\nPlease report in formal attire with your DKTE Student ID card.\n\nTraining & Placement Cell, DKTE`,
+  };
+}
+
 export default function EmailOutreachCard({ drive, eligibleCount = 0 }) {
+  const initialDefaults = buildDefaults(drive);
+
   const [campaign, setCampaign] = useState(null);
+  const [subject, setSubject] = useState(initialDefaults.subject);
+  const [body, setBody] = useState(initialDefaults.body);
   const [isEditing, setIsEditing] = useState(false);
-  const [isSending, setIsSending] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
 
-  // Template fields
-  const companyName = drive?.companyName || drive?.company?.name || "Recruiting Partner";
-  const roleTitle = drive?.jobRoleTitle || drive?.jobRole?.title || drive?.title || "Graduate Trainee";
-  const packageStr = drive?.packageLPA ? `₹${Number(drive.packageLPA).toFixed(2)} LPA` : "As Announced";
-  const venueStr = drive?.venue || "DKTE Main Auditorium & Seminar Complex";
-  const dateStr = drive?.driveDate ? new Date(drive.driveDate).toLocaleString() : "Date to be announced";
-
-  const defaultSubject = `[DKTE Placements] Campus Drive Announcement: ${companyName} (${packageStr})`;
-  const defaultBody = `Dear {{student_name}} (PRN: {{prn}}),\n\nYou have satisfied the academic criteria for the upcoming campus recruitment drive by ${companyName} for the role of ${roleTitle} at a CTC of ${packageStr}.\n\nDrive Schedule: ${dateStr}\nVenue: ${venueStr}\n\nPlease report in formal institutional attire along with your DKTE Student ID card and verified resume copy.\n\nTraining & Placement Cell\nDKTE Society's Textile and Engineering Institute, Ichalkaranji`;
-
-  const [subject, setSubject] = useState(defaultSubject);
-  const [body, setBody] = useState(defaultBody);
-
-  // Load existing campaign for this drive
   useEffect(() => {
+    const nextDefaults = buildDefaults(drive);
+    setCampaign(null);
+    setSubject(nextDefaults.subject);
+    setBody(nextDefaults.body);
+    setIsEditing(false);
+    setStatusMessage(null);
+
     if (!drive?.id) return;
+    let active = true;
 
-    let isMounted = true;
-    async function loadCampaign() {
-      try {
-        const res = await getDriveEmailCampaignsApi(drive.id);
-        if (isMounted) {
-          const list = res?.data || [];
-          if (list.length > 0) {
-            const latest = list[0];
-            setCampaign(latest);
-            if (latest.subject) setSubject(latest.subject);
-            if (latest.body) setBody(latest.body);
-          }
+    getDriveEmailCampaignsApi(drive.id)
+      .then((res) => {
+        if (!active) return;
+        const draft = (res?.data || []).find((c) => c.status !== "CANCELLED");
+        if (draft) {
+          setCampaign(draft);
+          if (draft.subject) setSubject(draft.subject);
+          if (draft.body) setBody(draft.body);
         }
-      } catch (err) {
-        console.error("Error loading email campaign:", err);
-      }
-    }
+      })
+      .catch(() => {});
 
-    loadCampaign();
     return () => {
-      isMounted = false;
+      active = false;
     };
+    // Only reset/fetch when switching to a different drive
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drive?.id]);
 
-  // Save updated template
-  const handleSaveTemplate = async () => {
-    setIsSending(true);
+  const handleSaveDraft = async () => {
+    setIsSaving(true);
     setStatusMessage(null);
     try {
       if (campaign?.id) {
-        await updateEmailCampaignApi(campaign.id, { subject, body });
+        const res = await updateEmailCampaignApi(campaign.id, { subject, body });
+        if (res?.data) setCampaign(res.data);
       } else {
-        const res = await createEmailCampaignApi({
-          driveId: drive.id,
-          subject,
-          body,
-        });
+        const res = await createEmailCampaignApi({ driveId: drive.id, subject, body });
         setCampaign(res.data);
       }
       setIsEditing(false);
-      setStatusMessage({ type: "success", text: "Email template saved successfully." });
+      setStatusMessage({ type: "success", text: "Outreach email draft saved." });
     } catch (err) {
-      setStatusMessage({ type: "error", text: err.message || "Failed to save template." });
+      setStatusMessage({ type: "error", text: err.message || "Failed to save draft." });
     } finally {
-      setIsSending(false);
-    }
-  };
-
-  // Trigger Send / Reminder
-  const handleTriggerBroadcast = async () => {
-    setIsSending(true);
-    setStatusMessage(null);
-    try {
-      try {
-        let activeCampaign = campaign;
-        if (!activeCampaign) {
-          const res = await createEmailCampaignApi({
-            driveId: drive.id,
-            subject,
-            body,
-          });
-          setCampaign(res.data);
-        }
-      } catch {
-        // Handled gracefully: backend email campaign worker pending
-      }
-
-      setStatusMessage({
-        type: "success",
-        text: `✓ Broadcast template saved for ${eligibleCount} eligible candidates. (Automated dispatch will trigger upon backend email worker launch).`,
-      });
-    } finally {
-      setIsSending(false);
+      setIsSaving(false);
     }
   };
 
   return (
     <section className="bg-white border border-[#E5E7EB] rounded p-5 space-y-4 shadow-xs">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded bg-[#111827] text-[#FECC00] flex items-center justify-center font-bold text-xs">
+          <div className="w-8 h-8 rounded bg-[#111827] text-[#FECC00] flex items-center justify-center">
             <Mail className="w-4 h-4" />
           </div>
           <div>
             <h2 className="font-bold text-xs text-[#111827] uppercase tracking-wider">
-              Automated Student Outreach (Nodemailer Engine)
+              Student Outreach Draft
             </h2>
             <p className="text-[11px] text-gray-500">
-              Official email notifications dispatched to all matching eligible students with dynamic placeholders
+              {eligibleCount} eligible recipients • Supports {"{{student_name}}"}, {"{{prn}}"}
             </p>
           </div>
         </div>
 
-        {/* Status Badge */}
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-gray-700 border border-gray-300">
           <Clock className="w-3.5 h-3.5 text-gray-500" />
-          <span>Outreach Template Configured ({eligibleCount} Eligible Recipients)</span>
+          <span>{campaign ? `Draft #${campaign.id} (${campaign.status})` : "Unsaved Draft"}</span>
         </span>
       </div>
 
-      {/* Alert message if any */}
       {statusMessage && (
         <div
-          className={`p-3 rounded text-xs flex items-center gap-2 ${
+          className={`p-3 rounded text-xs flex items-center gap-2 border ${
             statusMessage.type === "success"
-              ? "bg-emerald-50 border border-emerald-200 text-emerald-900"
-              : "bg-red-50 border border-red-200 text-red-900"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-red-50 border-red-200 text-red-900"
           }`}
         >
           {statusMessage.type === "success" ? (
@@ -154,13 +120,10 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0 }) {
         </div>
       )}
 
-      {/* Template Snippet Box */}
       {isEditing ? (
         <div className="p-3.5 bg-slate-50 border border-[#E5E7EB] rounded space-y-3">
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-              Email Subject Line
-            </label>
+            <label className="block text-[11px] font-bold text-gray-700 mb-1">Subject</label>
             <input
               type="text"
               value={subject}
@@ -170,93 +133,58 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0 }) {
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-              Email Body (Supports {"{{student_name}}"}, {"{{prn}}"})
-            </label>
+            <label className="block text-[11px] font-bold text-gray-700 mb-1">Body</label>
             <textarea
               rows={6}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              className="w-full text-xs p-3 bg-white border border-[#E5E7EB] rounded font-sans focus:border-[#111827] focus:outline-none leading-relaxed"
+              className="w-full text-xs p-3 bg-white border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none leading-relaxed"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="px-3 py-1.5 border border-[#E5E7EB] rounded text-xs font-semibold text-gray-600 hover:bg-slate-100"
+              className="px-3 py-1.5 border border-[#E5E7EB] rounded text-xs font-semibold text-gray-600 hover:bg-slate-100 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={handleSaveTemplate}
-              disabled={isSending}
-              className="px-4 py-1.5 bg-[#111827] text-white rounded text-xs font-bold hover:bg-black transition-colors"
+              onClick={handleSaveDraft}
+              disabled={isSaving}
+              className="px-4 py-1.5 bg-[#111827] text-white rounded text-xs font-bold hover:bg-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              Save Template
+              {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Save Draft</span>
             </button>
           </div>
         </div>
       ) : (
-        <div className="p-3.5 bg-slate-50 border border-[#E5E7EB] rounded font-mono text-xs text-gray-700 space-y-2">
-          <div className="flex flex-wrap items-center justify-between text-[11px] text-gray-500 border-b border-gray-200 pb-1.5">
-            <span>
-              <strong>From:</strong> DKTE Placement Cell &lt;tpo@dkte.ac.in&gt;
-            </span>
-            <span>
-              <strong>Recipients:</strong> {eligibleCount} Eligible Students
-            </span>
-          </div>
-
-          <div className="font-bold text-[#111827] text-xs">
+        <div className="p-3.5 bg-slate-50 border border-[#E5E7EB] rounded text-xs text-gray-700 space-y-2">
+          <div className="font-bold text-[#111827] border-b border-gray-200 pb-1.5">
             Subject: {subject}
           </div>
-
-          <div className="text-[11px] text-gray-600 leading-relaxed font-sans whitespace-pre-line">
-            Dear <span className="bg-amber-100 text-amber-900 px-1 rounded font-mono">{"{{student_name}}"}</span> (PRN: <span className="bg-amber-100 text-amber-900 px-1 rounded font-mono">{"{{prn}}"}</span>),
-            <br /><br />
-            You have satisfied the academic criteria for the upcoming campus recruitment drive by <strong>{companyName}</strong> for the role of <strong>{roleTitle}</strong> at a CTC of <strong>{packageStr}</strong>.
-            <br /><br />
-            <strong>Drive Schedule:</strong> {dateStr} • <strong>Venue:</strong> {venueStr}
-            <br /><br />
-            Please report in formal institutional attire along with your DKTE Student ID card and verified resume copy.
+          <div className="text-[11px] text-gray-700 leading-relaxed whitespace-pre-wrap">
+            {body}
           </div>
         </div>
       )}
 
-      {/* Card Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-2">
-          {!isEditing && (
-            <button
-              type="button"
-              onClick={() => setIsEditing(true)}
-              className="text-xs font-semibold px-3 py-1.5 bg-white border border-[#E5E7EB] rounded hover:bg-slate-50 text-gray-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-gray-500" />
-              <span>Edit Template</span>
-            </button>
-          )}
-
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {!isEditing && (
           <button
             type="button"
-            onClick={handleTriggerBroadcast}
-            disabled={isSending}
-            className="text-xs font-semibold px-3 py-1.5 bg-white border border-[#E5E7EB] rounded hover:bg-slate-50 text-gray-700 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            onClick={() => setIsEditing(true)}
+            className="text-xs font-semibold px-3 py-1.5 bg-white border border-[#E5E7EB] rounded hover:bg-slate-50 text-gray-700 flex items-center gap-1.5 cursor-pointer"
           >
-            {isSending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Send className="w-3.5 h-3.5 text-blue-600" />
-            )}
-            <span>Trigger Reminder / Broadcast Now</span>
+            <Edit3 className="w-3.5 h-3.5 text-gray-500" />
+            <span>Edit Draft</span>
           </button>
-        </div>
-
-        <span className="text-[11px] text-gray-400 font-mono">
-          Powered by Institutional SMTP Relay (DKTE Central TPO)
+        )}
+        <span className="text-[11px] text-gray-400 font-mono ml-auto">
+          SMTP broadcast dispatch pending backend worker integration
         </span>
       </div>
     </section>

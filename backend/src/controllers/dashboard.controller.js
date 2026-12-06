@@ -25,6 +25,13 @@ const getOverview = async (req, res, next) => {
                     status: {
                         in: ["SELECTED", "OFFER_ACCEPTED"],
                     },
+                    student: {
+                        user: {
+                            is: {
+                                isActive: true,
+                            },
+                        },
+                    },
                 },
                 select: {
                     studentId: true,
@@ -171,6 +178,13 @@ const getDepartmentOverview = async (req, res) => {
                 name: true,
                 code: true,
                 students: {
+                    where: {
+                        user: {
+                            is: {
+                                isActive: true,
+                            },
+                        },
+                    },
                     select: {
                         id: true,
                         selection: {
