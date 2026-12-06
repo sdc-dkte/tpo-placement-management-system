@@ -21,33 +21,41 @@ async function readImportFile(file) {
         records = [];
         sheet.eachRow((row, rowNumber) => {
             if (rowNumber === 1) return;
-            records.push(Object.fromEntries(fileHeaders.flatMap((header, index) => {
-                if (!headers.includes(header)) return [];
+            const record = {};
+            fileHeaders.forEach((header, index) => {
+                if (!headers.includes(header)) return;
                 const cell = row.getCell(index + 1);
+                if ([ExcelJS.ValueType.Error, ExcelJS.ValueType.Boolean, ExcelJS.ValueType.Date,
+                    ExcelJS.ValueType.Formula].includes(cell.type)) {
+                    record.invalidCell = header;
+                    return;
+                }
                 const isPercentage = header.endsWith("Percentage") && cell.numFmt?.includes("%");
                 const value = typeof cell.value === "number"
                     ? String(isPercentage ? Number((cell.value * 100).toPrecision(15)) : cell.value)
                     : cell.text;
-                return [[header, value.trim()]];
-            })));
+                record[header] = value.trim();
+            });
+            records.push({ record, rowNumber });
         });
     } else {
         records = parse(file.buffer, {
             columns: (columns) => {
                 fileHeaders = columns;
-                return columns;
+                return columns.map((name) => headers.includes(name) ? name : false);
             },
             skip_empty_lines: true,
             trim: true,
             bom: true,
-        });
+        }).map((record, index) => ({ record, rowNumber: index + 1 }));
     }
 
     const missingHeaders = headers.filter((header) => !fileHeaders?.includes(header));
     if (missingHeaders.length) {
         throw Object.assign(new Error("Import file is missing required columns."), { missingHeaders });
     }
-    if (headers.some((header) => fileHeaders.filter((column) => column === header).length > 1)) {
+    const namedColumns = fileHeaders.filter(Boolean);
+    if (new Set(namedColumns).size !== namedColumns.length) {
         throw new Error("Import file contains duplicate column names.");
     }
     if (!records.length) throw new Error("The import file has no data rows.");

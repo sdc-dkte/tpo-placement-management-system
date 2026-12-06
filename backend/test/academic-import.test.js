@@ -102,6 +102,33 @@ test("import templates, validation, access rules and batch history", async (t) =
     const excelPreview = await excel.json();
     assert.equal(excelPreview.validRows, 1);
     assert.equal(excelPreview.failedRows[0].PRN, "00123");
+    assert.equal(excelPreview.failedRows[0].rowNumber, 3);
+    const conflicts = await validate({ rows: [
+        makeRow("abc", "taken@example.test"), makeRow("ABC", "fresh@example.test"),
+        makeRow("existing", "new@example.test"), makeRow("xyz", "NEW@example.test"),
+    ] });
+    assert.equal((await conflicts.json()).validRows, 0);
+    sheet.getRow(7).values = makeRow("007", "seven@example.test");
+    sheet.getCell("G7").value = { error: "#VALUE!" };
+    const gaps = await validate({ buffer: await workbook.xlsx.writeBuffer(), filename: "students.xlsx" });
+    assert.deepEqual((await gaps.json()).failedRows.map(({ rowNumber }) => rowNumber), [3, 7]);
+
+    sheet.getCell("L1").value = "PRN";
+    const duplicateHeaders = await workbook.xlsx.writeBuffer();
+    const empty = new ExcelJS.Workbook();
+    empty.addWorksheet("Students").addRow(header.split(","));
+    const invalidFiles = [
+        ["empty.csv", Buffer.alloc(0)], ["bad.csv", Buffer.from(header + '\n"unterminated')],
+        ["duplicate.csv", Buffer.from(header + ",PRN\n" + row.join(",") + ",1")],
+        ["empty.xlsx", await empty.xlsx.writeBuffer()], ["bad.xlsx", Buffer.from("invalid")],
+        ["duplicate.xlsx", duplicateHeaders],
+    ];
+    for (const endpoint of ["/validate", "/commit"]) {
+        for (const [filename, buffer] of invalidFiles) {
+            const response = await request(base + endpoint, { user: tpo, method: "POST", filename, buffer });
+            assert.equal(response.status, 400, endpoint + " " + filename);
+        }
+    }
 
     assert.equal((await request(base + "?limit=101", { user: tpo })).status, 400);
     const history = await request(base + "?page=2&limit=2", { user: tpo });
@@ -117,7 +144,11 @@ test("legacy CSV upload and Excel commit use the existing row processor", async 
     const students = [];
     const users = [owner];
     const matches = (row, where) => Object.entries(where)
-        .every(([key, value]) => key === "OR" ? value.some((filter) => matches(row, filter)) : row[key] === value);
+        .every(([key, value]) => {
+            if (key === "batch") return matches(batches.find(({ id }) => id === row.batchId), value);
+            if (key === "OR") return value.some((filter) => matches(row, filter));
+            return row[key] === value;
+        });
     const update = (records) => async ({ where, data }) => {
         const record = records.find((row) => matches(row, where));
         if (record) Object.assign(record, data);
@@ -175,6 +206,7 @@ test("legacy CSV upload and Excel commit use the existing row processor", async 
     const row = makeRow("00123", "csv@example.test");
     const csv = await request("import/students", { user: owner, method: "POST", rows: [row, row] });
     assert.equal(csv.status, 200);
+    assert.match(csv.headers.get("cache-control"), /no-store/);
     const csvResult = await csv.json();
     assert.equal(csvResult.successfulRows, 1);
     assert.equal(csvResult.failedRows, 1);
@@ -195,6 +227,20 @@ test("legacy CSV upload and Excel commit use the existing row processor", async 
     assert.deepEqual(batches.map(({ status, processingToken }) => [status, processingToken]), [
         ["COMPLETED_WITH_ERRORS", null], ["COMPLETED", null],
     ]);
+    const secret = csvResult.credentials[0].temporaryPassword;
+    assert.ok(secret);
+    assert.ok(!JSON.stringify({ users, students, batches, rows }).includes(secret));
+    const chained = await request("import/students/commit", {
+        user: owner, method: "POST",
+        rows: [makeRow("NEW", "csv@example.test"), makeRow("NEW", "fresh@example.test")],
+    });
+    assert.equal((await chained.json()).failedRows, 2);
+    assert.equal(students.length, 2);
+    prisma.academicImportRow.updateMany = async () => { throw new Error("Simulated claim failure"); };
+    const interrupted = await request("import/students/commit", { user: owner, method: "POST", rows: [row] });
+    assert.equal(interrupted.status, 500);
+    assert.equal(batches.at(-1).processingToken, null);
+    assert.equal(rows.at(-1).status, "PENDING");
 });
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -208,7 +254,7 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
     }
     prisma.$transaction = real.$transaction.bind(real);
     const suffix = randomUUID().slice(0, 12);
-    const emails = ["owner", "other", "csv", "excel"].map((name) => name + "-" + suffix + "@example.test");
+    const emails = ["owner", "other", "csv", "excel", "recovered"].map((name) => name + "-" + suffix + "@example.test");
     const departmentCode = "T" + suffix.toUpperCase();
     const request = await connect(t);
     try {
@@ -229,11 +275,15 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
         sheet.addRow(header.split(","));
         const excelRow = makeRow("00" + suffix + "E", emails[3], departmentCode);
         sheet.addRow(excelRow);
+        sheet.getRow(8).values = excelRow;
+        sheet.getCell("G8").value = "invalid";
         const excelResponse = await request(base + "/commit", {
             user: tpo, method: "POST", buffer: await workbook.xlsx.writeBuffer(), filename: "students.xlsx",
         });
         assert.equal(excelResponse.status, 200);
-        assert.equal((await excelResponse.json()).successfulRows, 1);
+        const excel = await excelResponse.json();
+        assert.equal(excel.successfulRows, 1);
+        assert.equal(excel.errors[0].rowNumber, 8);
         assert.equal((await request(base + "/" + csv.batchId, { user: other })).status, 403);
         const details = await request(base + "/" + csv.batchId, { user: tpo });
         assert.equal((await details.json()).failedRows[0].rowNumber, 2);
@@ -244,6 +294,35 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
         assert.equal((await request("students", { user: tpo })).status, 200);
         assert.equal((await request("students/" + imported.studentProfile.id, { user: tpo })).status, 200);
         assert.equal((await request("students/me", { user: imported })).status, 200);
+
+        const batchId = csv.batchId;
+        const act = (action) => request(base + "/" + batchId + "/" + action, { user: tpo, method: "POST" });
+        const race = async (actions) => {
+            const responses = await Promise.all(actions.map(act));
+            assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409, 409]);
+        };
+        await race(["retry", "retry", "recover"]);
+        const failed = await real.academicImportRow.findFirst({ where: { batchId, rowNumber: 2 } });
+        assert.equal(failed.attemptCount, 2);
+        const active = { status: "PROCESSING", processingToken: randomUUID(), processingStartedAt: new Date() };
+        await real.academicImportBatch.update({ where: { id: batchId }, data: active });
+        assert.equal((await act("recover")).status, 409);
+        const getBatch = () => real.academicImportBatch.findUnique({ where: { id: batchId } });
+        assert.equal((await getBatch()).processingToken, active.processingToken);
+        const processingStartedAt = new Date(Date.now() - 20 * 60_000);
+        await real.academicImportRow.update({
+            where: { id: failed.id },
+            data: { ...active, processingStartedAt, rowData: { ...failed.rowData, PRN: suffix + "R", email: emails[4] } },
+        });
+        await real.academicImportBatch.update({ where: { id: batchId }, data: { processingStartedAt } });
+        await race(["recover", "recover", "retry"]);
+        const recovered = await getBatch();
+        assert.equal(recovered.status, "COMPLETED");
+        assert.equal(recovered.successfulRows, 2);
+        assert.equal(recovered.failedRows, 0);
+        assert.equal(recovered.processingToken, null);
+        assert.equal((await real.academicImportRow.findUnique({ where: { id: failed.id } })).attemptCount, 3);
+        assert.equal(await real.student.count({ where: { user: { email: emails[4] } } }), 1);
     } finally {
         try {
             await real.academicImportRow.deleteMany({ where: { batch: { importedBy: { email: { in: emails.slice(0, 2) } } } } });
