@@ -19,6 +19,11 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
     "OTHER",
 ]);
 
+const {
+    uploadDocumentToCloudinary,
+    deleteDocumentFromCloudinary,
+} = require("../services/cloudinary.service");
+
 const parseDocumentId = (value) => {
     if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
 
@@ -127,6 +132,8 @@ const getStudentDocuments = async (req, res) => {
 };
 
 const uploadDocument = async (req, res) => {
+    let cloudinaryUpload = null;
+
     try {
         if (!req.file) {
             return res.status(400).json({
@@ -140,7 +147,6 @@ const uploadDocument = async (req, res) => {
             .toUpperCase();
 
         if (!SUPPORTED_DOCUMENT_TYPES.has(documentType)) {
-            await removeUploadedFile(req.file);
             return res.status(400).json({
                 success: false,
                 message:
@@ -155,20 +161,29 @@ const uploadDocument = async (req, res) => {
         });
 
         if (!student) {
-            await removeUploadedFile(req.file);
             return res.status(404).json({
                 success: false,
                 message: "Student profile not found.",
             });
         }
 
+        // Upload document to Cloudinary.
+        cloudinaryUpload = await uploadDocumentToCloudinary(req.file);
+
+        // Save Cloudinary metadata in PostgreSQL.
         const document = await prisma.studentDocument.create({
             data: {
                 studentId: student.id,
                 uploadedByUserId: req.user.id,
                 documentType,
                 fileName: req.file.originalname,
-                fileUrl: `/uploads/documents/${req.file.filename}`,
+                fileUrl: null,
+                storageProvider: "CLOUDINARY",
+                cloudinaryPublicId: cloudinaryUpload.publicId,
+                cloudinaryAssetId: cloudinaryUpload.assetId,
+                cloudinaryResourceType: cloudinaryUpload.resourceType,
+                cloudinaryDeliveryType: cloudinaryUpload.deliveryType,
+                fileFormat: cloudinaryUpload.format || null,
             },
         });
 
@@ -179,7 +194,20 @@ const uploadDocument = async (req, res) => {
         });
     } catch (error) {
         console.error("Error uploading document:", error);
-        await removeUploadedFile(req.file);
+
+        // Remove Cloudinary asset if database creation failed.
+        if (cloudinaryUpload?.publicId) {
+            try {
+                await deleteDocumentFromCloudinary(
+                    cloudinaryUpload.publicId
+                );
+            } catch (cleanupError) {
+                console.error(
+                    "Failed to clean up Cloudinary document:",
+                    cleanupError
+                );
+            }
+        }
 
         return res.status(500).json({
             success: false,
@@ -187,6 +215,7 @@ const uploadDocument = async (req, res) => {
         });
     }
 };
+
 
 const deleteDocument = async (req, res) => {
     return withDocumentFileOperation(async () => {
