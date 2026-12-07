@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { once } = require("node:events");
 const express = require("express");
 const ExcelJS = require("exceljs");
+const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
 process.env.JWT_SECRET = "academic-import-test";
@@ -24,14 +25,16 @@ async function connect(t) {
     const server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     t.after(() => new Promise((resolve) => server.close(resolve)));
-    return (path, { user, rows, filename = "students.csv", buffer, method = "GET" } = {}) => {
+    return (path, { user, rows, filename = "students.csv", buffer, method = "GET", mimeType } = {}) => {
         const headers = user ? {
             Authorization: "Bearer " + jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET),
         } : {};
         let body;
         if (rows || buffer) {
             body = new FormData();
-            body.append("file", new Blob([buffer ?? [header, ...rows.map((row) => row.join(","))].join("\n")]), filename);
+            body.append("file", new Blob([buffer ?? [header, ...rows.map((row) => row.join(","))].join("\n")], {
+                type: mimeType,
+            }), filename);
         }
         return fetch("http://127.0.0.1:" + server.address().port + "/api/v1/" + path, { method, headers, body });
     };
@@ -88,7 +91,14 @@ test("import templates, validation, access rules and batch history", async (t) =
     const preview = await result.json();
     assert.equal(preview.totalRows, 5);
     assert.equal(preview.validRows, 1);
-    assert.deepEqual(preview.failedRows.map(({ rowNumber }) => rowNumber), [2, 3, 4, 5]);
+    assert.deepEqual(preview.failedRows.map(({ rowNumber }) => rowNumber), [3, 4, 5, 6]);
+    for (const newline of ["\n", "\r\n", "\r"]) {
+        const multiline = makeRow("00555", "lines@example.test", "BAD");
+        multiline[1] = '"Élodie' + newline + 'Student"';
+        const buffer = Buffer.from(["\uFEFF" + header, "", "  ", multiline.join(","), "\t", row.join(","), row.join(",")].join(newline));
+        const response = await validate({ buffer, filename: "students.CSV" });
+        assert.deepEqual((await response.json()).failedRows.map(({ rowNumber }) => rowNumber), [4, 8]);
+    }
 
     const excelTemplate = await request(base + "/template?format=xlsx", { user: tpo });
     const workbook = new ExcelJS.Workbook();
@@ -124,6 +134,10 @@ test("import templates, validation, access rules and batch history", async (t) =
         ["duplicate.xlsx", duplicateHeaders],
     ];
     for (const endpoint of ["/validate", "/commit"]) {
+        const disguised = await request(base + endpoint, {
+            user: tpo, method: "POST", rows: [row], filename: "students.txt", mimeType: "text/csv",
+        });
+        assert.equal(disguised.status, 400);
         for (const [filename, buffer] of invalidFiles) {
             const response = await request(base + endpoint, { user: tpo, method: "POST", filename, buffer });
             assert.equal(response.status, 400, endpoint + " " + filename);
@@ -210,7 +224,7 @@ test("legacy CSV upload and Excel commit use the existing row processor", async 
     const csvResult = await csv.json();
     assert.equal(csvResult.successfulRows, 1);
     assert.equal(csvResult.failedRows, 1);
-    assert.deepEqual(csvResult.errors.map(({ rowNumber }) => rowNumber), [2]);
+    assert.deepEqual(csvResult.errors.map(({ rowNumber }) => rowNumber), [3]);
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Students");
@@ -227,9 +241,8 @@ test("legacy CSV upload and Excel commit use the existing row processor", async 
     assert.deepEqual(batches.map(({ status, processingToken }) => [status, processingToken]), [
         ["COMPLETED_WITH_ERRORS", null], ["COMPLETED", null],
     ]);
-    const secret = csvResult.credentials[0].temporaryPassword;
-    assert.ok(secret);
-    assert.ok(!JSON.stringify({ users, students, batches, rows }).includes(secret));
+    assert.ok(!Object.hasOwn(csvResult.credentials[0], "temporaryPassword"));
+    assert.ok(await bcrypt.compare("00123", users.find(({ email }) => email === "csv@example.test").passwordHash));
     const chained = await request("import/students/commit", {
         user: owner, method: "POST",
         rows: [makeRow("NEW", "csv@example.test"), makeRow("NEW", "fresh@example.test")],
@@ -268,7 +281,7 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
         assert.equal(csvResponse.status, 200);
         const csv = await csvResponse.json();
         assert.equal(csv.successfulRows, 1);
-        assert.equal(csv.errors[0].rowNumber, 2);
+        assert.equal(csv.errors[0].rowNumber, 3);
 
         const workbook = new ExcelJS.Workbook();
         const sheet = workbook.addWorksheet("Students");
@@ -286,11 +299,14 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
         assert.equal(excel.errors[0].rowNumber, 8);
         assert.equal((await request(base + "/" + csv.batchId, { user: other })).status, 403);
         const details = await request(base + "/" + csv.batchId, { user: tpo });
-        assert.equal((await details.json()).failedRows[0].rowNumber, 2);
+        assert.equal((await details.json()).failedRows[0].rowNumber, 3);
         assert.equal((await (await request(base, { user: tpo })).json()).pagination.total, 2);
 
         const imported = await real.user.findUnique({ where: { email: emails[3] }, include: { studentProfile: true } });
         assert.equal(imported.studentProfile.PRN, excelRow[0].toUpperCase());
+        assert.ok(await bcrypt.compare(imported.studentProfile.PRN, imported.passwordHash));
+        assert.equal(imported.mustChangePassword, true);
+        assert.ok(!Object.hasOwn(excel.credentials[0], "temporaryPassword"));
         assert.equal((await request("students", { user: tpo })).status, 200);
         assert.equal((await request("students/" + imported.studentProfile.id, { user: tpo })).status, 200);
         assert.equal((await request("students/me", { user: imported })).status, 200);
@@ -302,7 +318,7 @@ test("PostgreSQL: CSV and Excel commit, row errors, and student read endpoints",
             assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409, 409]);
         };
         await race(["retry", "retry", "recover"]);
-        const failed = await real.academicImportRow.findFirst({ where: { batchId, rowNumber: 2 } });
+        const failed = await real.academicImportRow.findFirst({ where: { batchId, rowNumber: 3 } });
         assert.equal(failed.attemptCount, 2);
         const active = { status: "PROCESSING", processingToken: randomUUID(), processingStartedAt: new Date() };
         await real.academicImportBatch.update({ where: { id: batchId }, data: active });

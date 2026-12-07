@@ -1,5 +1,6 @@
 const ExcelJS = require("exceljs");
 const { parse } = require("csv-parse/sync");
+const { extname } = require("node:path");
 
 const headers = [
     "PRN", "name", "email", "departmentCode", "graduationYear",
@@ -10,9 +11,12 @@ const headers = [
 async function readImportFile(file) {
     if (!file) throw new Error("Upload a CSV or Excel file in the 'file' field.");
 
+    const format = getImportFormat(file.originalname);
+    if (!format) throw new Error("Only .csv and .xlsx files are allowed.");
+
     let fileHeaders;
     let records;
-    if (file.originalname.toLowerCase().endsWith(".xlsx")) {
+    if (format === "xlsx") {
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(file.buffer);
         const sheet = workbook.worksheets[0];
@@ -39,6 +43,8 @@ async function readImportFile(file) {
             records.push({ record, rowNumber });
         });
     } else {
+        let previousEnd = 0;
+        let nextLine = 1;
         records = parse(file.buffer, {
             columns: (columns) => {
                 fileHeaders = columns;
@@ -47,7 +53,18 @@ async function readImportFile(file) {
             skip_empty_lines: true,
             trim: true,
             bom: true,
-        }).map((record, index) => ({ record, rowNumber: index + 1 }));
+            info: true,
+            raw: true,
+        }).map(({ record, raw, info }) => {
+            // The parser reports the byte offset after the record delimiter.
+            // Count physical line breaks in the source, then subtract breaks within the record.
+            const source = file.buffer.subarray(previousEnd, info.bytes).toString("utf8");
+            const recordEnd = nextLine + countLineBreaks(source.replace(/(?:\r\n|\r|\n)$/, ""));
+            const rowNumber = recordEnd - countLineBreaks(raw.trim());
+            nextLine += countLineBreaks(source);
+            previousEnd = info.bytes;
+            return { record, rowNumber };
+        });
     }
 
     const missingHeaders = headers.filter((header) => !fileHeaders?.includes(header));
@@ -82,4 +99,13 @@ async function downloadTemplate(req, res, next) {
     }
 }
 
-module.exports = { readImportFile, downloadTemplate };
+function countLineBreaks(text) {
+    return (text.match(/\r\n|\r|\n/g) ?? []).length;
+}
+
+function getImportFormat(filename) {
+    const extension = extname(filename).toLowerCase();
+    if (extension === ".csv" || extension === ".xlsx") return extension.slice(1);
+}
+
+module.exports = { readImportFile, downloadTemplate, getImportFormat };

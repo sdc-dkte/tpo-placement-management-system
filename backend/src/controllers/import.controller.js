@@ -34,9 +34,6 @@ const toPercentage = (value) => {
     return Number.isFinite(n) ? n : NaN;
 };
 
-const generateTempPassword = () =>
-    crypto.randomBytes(16).toString("base64url") + "#7";
-
 const validateRow = (row, departmentsByCode) => {
     const PRN = (row.PRN || "")
         .replace(/\s+/g, "")
@@ -231,32 +228,39 @@ const processImportRow = async (batchId, rowId, departmentsByCode, batchToken, s
 
     // Atomically claim a PENDING row or reclaim a PROCESSING row
     // whose lease has expired.
-    const claim = await prisma.academicImportRow.updateMany({
-        where: {
-            id: rowId,
-            batchId,
-            batch: { processingToken: batchToken },
-            OR: [
-                {
-                    status: "PENDING",
-                },
-                {
-                    status: "PROCESSING",
-                    processingStartedAt: {
-                        lt: leaseExpiry,
+    const claim = await prisma.$transaction(async (tx) => {
+        const lease = await tx.academicImportBatch.updateMany({
+            where: { id: batchId, processingToken: batchToken },
+            data: { processingStartedAt: new Date() },
+        });
+        if (!lease.count) return { count: 0 };
+
+        return tx.academicImportRow.updateMany({
+            where: {
+                id: rowId,
+                batchId,
+                OR: [
+                    {
+                        status: "PENDING",
                     },
-                },
-            ],
-        },
-        data: {
-            status: "PROCESSING",
-            processingToken,
-            processingStartedAt: now,
-            attemptCount: {
-                increment: 1,
+                    {
+                        status: "PROCESSING",
+                        processingStartedAt: {
+                            lt: leaseExpiry,
+                        },
+                    },
+                ],
             },
-            errorMessage: null,
-        },
+            data: {
+                status: "PROCESSING",
+                processingToken,
+                processingStartedAt: now,
+                attemptCount: {
+                    increment: 1,
+                },
+                errorMessage: null,
+            },
+        });
     });
 
     if (claim.count === 0) {
@@ -289,8 +293,7 @@ const processImportRow = async (batchId, rowId, departmentsByCode, batchToken, s
             const duplicate = trackDuplicates(d, seen.emails, seen.prns);
             if (duplicate) throw new Error(duplicate);
         }
-        const tempPassword = generateTempPassword();
-        const passwordHash = await bcrypt.hash(tempPassword, 10);
+        const passwordHash = await bcrypt.hash(d.PRN, 12);
 
         const student = await prisma.$transaction(async (tx) => {
             // Hold the batch lock through the row commit and renew the current lease.
@@ -385,7 +388,6 @@ const processImportRow = async (batchId, rowId, departmentsByCode, batchToken, s
                 PRN: d.PRN,
                 name: d.name,
                 email: d.email,
-                temporaryPassword: tempPassword,
             },
         };
     } catch (error) {
@@ -817,6 +819,16 @@ async function retryImportBatch(req, res) {
         });
 
         if (failedRows.length === 0) {
+            const unchanged = await prisma.academicImportBatch.findFirst({
+                where: { id: batchId, updatedAt: batch.updatedAt, status: batch.status },
+                select: { id: true },
+            });
+            if (!unchanged) {
+                return res.status(409).json({
+                    success: false,
+                    message: "This batch changed while preparing the retry.",
+                });
+            }
             return res.status(400).json({
                 success: false,
                 message: "There are no retryable failed rows in this batch.",

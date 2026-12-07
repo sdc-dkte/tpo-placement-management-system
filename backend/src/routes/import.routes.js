@@ -11,7 +11,7 @@ const {
 } = require("../controllers/import.controller");
 const authenticateToken = require("../middleware/auth.middleware");
 const allowRoles = require("../middleware/role.middleware");
-const { downloadTemplate } = require("../utils/academicImportFile");
+const { downloadTemplate, getImportFormat } = require("../utils/academicImportFile");
 
 const router = express.Router();
 
@@ -19,12 +19,7 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB
     fileFilter: (req, file, cb) => {
-        const isCsv =
-            file.originalname.toLowerCase().endsWith(".csv") ||
-            file.mimetype === "text/csv";
-
-        const isExcel = file.originalname.toLowerCase().endsWith(".xlsx");
-        if (!isCsv && !isExcel) {
+        if (!getImportFormat(file.originalname)) {
             const error = new Error("Only .csv and .xlsx files are allowed.");
             error.statusCode = 400;
             return cb(error);
