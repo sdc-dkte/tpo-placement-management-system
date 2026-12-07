@@ -22,6 +22,7 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
 const {
     uploadDocumentToCloudinary,
     deleteDocumentFromCloudinary,
+    generateDocumentDownloadUrl,
 } = require("../services/cloudinary.service");
 
 const parseDocumentId = (value) => {
@@ -256,6 +257,40 @@ const deleteDocument = async (req, res) => {
                 });
             }
 
+
+            // Handle Cloudinary documents separately.
+            if (document.storageProvider === "CLOUDINARY") {
+                if (!document.cloudinaryPublicId) {
+                    return res.status(500).json({
+                        success: false,
+                        message: "Cloudinary document metadata is missing.",
+                    });
+                }
+
+                const cloudinaryResult = await deleteDocumentFromCloudinary(
+                    document.cloudinaryPublicId
+                );
+
+                // "not found" means the asset is already absent.
+                if (
+                    !["ok", "not found"].includes(cloudinaryResult?.result)
+                ) {
+                    throw new Error("Cloudinary document deletion was unsuccessful.");
+                }
+
+                await prisma.studentDocument.delete({
+                    where: {
+                        id: document.id,
+                    },
+                });
+
+                return res.status(200).json({
+                    success: true,
+                    message: "Document deleted successfully.",
+                });
+            }
+
+
             const filePath = getDocumentFilePath(document);
 
             if (!filePath) {
@@ -395,6 +430,32 @@ const downloadDocument = async (req, res) => {
                 message: "Document not found.",
             });
         }
+
+
+        if (document.storageProvider === "CLOUDINARY") {
+            if (
+                !document.cloudinaryPublicId ||
+                document.cloudinaryResourceType !== "raw" ||
+                document.cloudinaryDeliveryType !== "authenticated"
+            ) {
+                return res.status(500).json({
+                    success: false,
+                    message: "Cloudinary document metadata is invalid.",
+                });
+            }
+
+            const downloadUrl = generateDocumentDownloadUrl(
+                document.cloudinaryPublicId,
+                document.fileName
+            );
+
+            return res.status(200).json({
+                success: true,
+                downloadUrl,
+                expiresIn: 60,
+            });
+        }
+
 
         // TPO can access any student document.
         if (req.user.role !== "TPO") {

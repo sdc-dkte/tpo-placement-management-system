@@ -1,6 +1,8 @@
 
 const cloudinary = require("../config/cloudinary.js");
 
+const path = require("path");
+
 const uploadDocumentToCloudinary = (file) => {
     return new Promise((resolve, reject) => {
         if (
@@ -56,7 +58,36 @@ const deleteDocumentFromCloudinary = async (publicId) => {
     });
 };
 
+
+const generateDocumentDownloadUrl = (publicId, fileName) => {
+    if (!publicId || !fileName) {
+        throw new Error("Document download metadata is missing.");
+    }
+
+    const extension = path.extname(fileName).slice(1).toLowerCase();
+
+
+    if (!["pdf", "jpg", "jpeg", "png"].includes(extension)) {
+        throw new Error("Unsupported document format.");
+    }
+
+    const expiresAt = Math.floor(Date.now() / 1000) + 60;
+
+    return cloudinary.utils.private_download_url(
+        publicId,
+        extension,
+        {
+            resource_type: "raw",
+            type: "authenticated",
+            attachment: true,
+            expires_at: expiresAt,
+        }
+    );
+};
+
+
 module.exports = {
     uploadDocumentToCloudinary,
     deleteDocumentFromCloudinary,
+    generateDocumentDownloadUrl,
 };
