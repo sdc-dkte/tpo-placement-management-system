@@ -1,16 +1,21 @@
-
 const prisma = require("../prismaClient");
 const fs = require("fs/promises");
+
 const {
     isRealPathInsideUploadDirectory,
     removeStagedDocumentFile,
-    removeUploadedFile,
     recoverStagedDocumentFiles,
     restoreStagedDocumentFile,
     resolveDocumentPath,
     stageDocumentFileForDeletion,
     withDocumentFileOperation,
 } = require("../utils/documentFiles");
+
+const {
+    uploadDocumentToCloudinary,
+    deleteDocumentFromCloudinary,
+    generateDocumentDownloadUrl,
+} = require("../services/cloudinary.service");
 
 const SUPPORTED_DOCUMENT_TYPES = new Set([
     "RESUME",
@@ -19,16 +24,13 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
     "OTHER",
 ]);
 
-const {
-    uploadDocumentToCloudinary,
-    deleteDocumentFromCloudinary,
-    generateDocumentDownloadUrl,
-} = require("../services/cloudinary.service");
-
 const parseDocumentId = (value) => {
-    if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+    if (typeof value !== "string" || !/^\d+$/.test(value)) {
+        return null;
+    }
 
     const documentId = Number(value);
+
     return Number.isSafeInteger(documentId) && documentId > 0
         ? documentId
         : null;
@@ -217,7 +219,6 @@ const uploadDocument = async (req, res) => {
     }
 };
 
-
 const deleteDocument = async (req, res) => {
     return withDocumentFileOperation(async () => {
         try {
@@ -257,7 +258,6 @@ const deleteDocument = async (req, res) => {
                 });
             }
 
-
             // Handle Cloudinary documents separately.
             if (document.storageProvider === "CLOUDINARY") {
                 if (!document.cloudinaryPublicId) {
@@ -267,15 +267,20 @@ const deleteDocument = async (req, res) => {
                     });
                 }
 
-                const cloudinaryResult = await deleteDocumentFromCloudinary(
-                    document.cloudinaryPublicId
-                );
+                const cloudinaryResult =
+                    await deleteDocumentFromCloudinary(
+                        document.cloudinaryPublicId
+                    );
 
                 // "not found" means the asset is already absent.
                 if (
-                    !["ok", "not found"].includes(cloudinaryResult?.result)
+                    !["ok", "not found"].includes(
+                        cloudinaryResult?.result
+                    )
                 ) {
-                    throw new Error("Cloudinary document deletion was unsuccessful.");
+                    throw new Error(
+                        "Cloudinary document deletion was unsuccessful."
+                    );
                 }
 
                 await prisma.studentDocument.delete({
@@ -290,7 +295,7 @@ const deleteDocument = async (req, res) => {
                 });
             }
 
-
+            // Handle LOCAL documents.
             const filePath = getDocumentFilePath(document);
 
             if (!filePath) {
@@ -301,6 +306,7 @@ const deleteDocument = async (req, res) => {
             }
 
             await recoverStagedDocumentFiles(prisma);
+
             const stagedFile = await stageDocumentFileForDeletion(
                 filePath,
                 document.id
@@ -314,17 +320,20 @@ const deleteDocument = async (req, res) => {
                 });
             } catch (error) {
                 let currentDocument;
+
                 try {
-                    currentDocument = await prisma.studentDocument.findUnique({
-                        where: {
-                            id: document.id,
-                        },
-                    });
+                    currentDocument =
+                        await prisma.studentDocument.findUnique({
+                            where: {
+                                id: document.id,
+                            },
+                        });
                 } catch (verificationError) {
                     console.error(
                         `Could not verify document ${document.id} after deletion failed. Staged file was preserved at ${stagedFile?.stagedPath}:`,
                         verificationError
                     );
+
                     return res.status(500).json({
                         success: false,
                         message:
@@ -344,27 +353,32 @@ const deleteDocument = async (req, res) => {
                         `Failed to restore document file after database deletion failed. Recovery file: ${stagedFile?.stagedPath}`,
                         restoreError
                     );
+
                     return res.status(500).json({
                         success: false,
                         message:
                             "Failed to delete document. File restoration is pending recovery.",
                     });
                 }
+
                 throw error;
             }
 
             let remainingDocument;
+
             try {
-                remainingDocument = await prisma.studentDocument.findUnique({
-                    where: {
-                        id: document.id,
-                    },
-                });
+                remainingDocument =
+                    await prisma.studentDocument.findUnique({
+                        where: {
+                            id: document.id,
+                        },
+                    });
             } catch (verificationError) {
                 console.error(
                     `Could not verify document ${document.id} after deletion. Staged file was preserved at ${stagedFile?.stagedPath}:`,
                     verificationError
                 );
+
                 return res.status(500).json({
                     success: false,
                     message:
@@ -381,6 +395,7 @@ const deleteDocument = async (req, res) => {
                         restoreError
                     );
                 }
+
                 return res.status(500).json({
                     success: false,
                     message:
@@ -388,7 +403,8 @@ const deleteDocument = async (req, res) => {
                 });
             }
 
-            const fileCleanupComplete = await removeStagedDocumentFile(stagedFile);
+            const fileCleanupComplete =
+                await removeStagedDocumentFile(stagedFile);
 
             return res.status(200).json({
                 success: true,
@@ -431,7 +447,32 @@ const downloadDocument = async (req, res) => {
             });
         }
 
+        // TPO can access any student document.
+        if (req.user.role !== "TPO") {
+            const student = await prisma.student.findUnique({
+                where: {
+                    userId: req.user.id,
+                },
+            });
 
+            if (!student) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Student profile not found.",
+                });
+            }
+
+            // Students can access only their own documents.
+            if (document.studentId !== student.id) {
+                return res.status(403).json({
+                    success: false,
+                    message:
+                        "You are not authorized to access this document.",
+                });
+            }
+        }
+
+        // Handle Cloudinary documents only after authorization.
         if (document.storageProvider === "CLOUDINARY") {
             if (
                 !document.cloudinaryPublicId ||
@@ -456,31 +497,7 @@ const downloadDocument = async (req, res) => {
             });
         }
 
-
-        // TPO can access any student document.
-        if (req.user.role !== "TPO") {
-            const student = await prisma.student.findUnique({
-                where: {
-                    userId: req.user.id,
-                },
-            });
-
-            if (!student) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Student profile not found.",
-                });
-            }
-
-            // Students can access only their own documents.
-            if (document.studentId !== student.id) {
-                return res.status(403).json({
-                    success: false,
-                    message: "You are not authorized to access this document.",
-                });
-            }
-        }
-
+        // Handle LOCAL documents.
         const filePath = getDocumentFilePath(document);
 
         if (!filePath) {
@@ -491,10 +508,14 @@ const downloadDocument = async (req, res) => {
         }
 
         let actualPath;
+
         try {
             actualPath = await fs.realpath(filePath);
         } catch (error) {
-            if (error.code !== "ENOENT") throw error;
+            if (error.code !== "ENOENT") {
+                throw error;
+            }
+
             return res.status(404).json({
                 success: false,
                 message: "Document file not found on server.",
@@ -514,6 +535,7 @@ const downloadDocument = async (req, res) => {
             (error) => {
                 if (error) {
                     console.error("Error downloading document:", error);
+
                     if (!res.headersSent) {
                         res.status(500).json({
                             success: false,
@@ -535,13 +557,18 @@ const downloadDocument = async (req, res) => {
 
 const getAllDocumentsForTPO = async (req, res) => {
     try {
-        const page = req.query.page === undefined
-            ? 1
-            : parseDocumentId(req.query.page);
-        const limit = req.query.limit === undefined
-            ? 20
-            : parseDocumentId(req.query.limit);
-        const skip = page && limit ? (page - 1) * limit : null;
+        const page =
+            req.query.page === undefined
+                ? 1
+                : parseDocumentId(req.query.page);
+
+        const limit =
+            req.query.limit === undefined
+                ? 20
+                : parseDocumentId(req.query.limit);
+
+        const skip =
+            page && limit ? (page - 1) * limit : null;
 
         if (
             !page ||
@@ -551,7 +578,8 @@ const getAllDocumentsForTPO = async (req, res) => {
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Page must be positive and limit must be between 1 and 100.",
+                message:
+                    "Page must be positive and limit must be between 1 and 100.",
             });
         }
 
@@ -585,6 +613,7 @@ const getAllDocumentsForTPO = async (req, res) => {
                 },
             },
         });
+
         const total = await prisma.studentDocument.count();
 
         return res.status(200).json({
