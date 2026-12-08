@@ -153,11 +153,52 @@ test("selection APIs do not depend on participation records or recruitment-stage
   }
 });
 
-test("server.js registers the selection routes exactly once", () => {
-  const server = fs.readFileSync(path.join(srcDir, "server.js"), "utf8");
-  assert.equal((server.match(/^\s*app\.use\("\/api\/v1\/selections",\s*selectionRoutes\)/gm) || []).length, 1);
-  assert.equal((server.match(/^\s*const selectionRoutes = require\("\.\/routes\/selection\.routes"\)/gm) || []).length, 1);
+
+test("app registers the central API router and selection routes exactly once", () => {
+  const app = fs.readFileSync(
+    path.join(srcDir, "app.js"),
+    "utf8"
+  );
+
+  const routes = fs.readFileSync(
+    path.join(srcDir, "routes/index.js"),
+    "utf8"
+  );
+
+  // app.js must import and mount the central API router once.
+  assert.equal(
+    (app.match(/^\s*const apiRoutes = require\("\.\/routes"\);?\s*$/gm) || []).length,
+    1
+  );
+
+  assert.equal(
+    (app.match(/^\s*app\.use\("\/api\/v1",\s*apiRoutes\);?\s*$/gm) || []).length,
+    1
+  );
+
+  // Central router must import and mount selection routes once.
+  assert.equal(
+    (routes.match(/^\s*const selectionRoutes = require\("\.\/selection\.routes"\);?\s*$/gm) || []).length,
+    1
+  );
+
+  assert.equal(
+    (routes.match(/^\s*router\.use\("\/selections",\s*selectionRoutes\);?\s*$/gm) || []).length,
+    1
+  );
+
+  // Student routes must also be registered once.
+  assert.equal(
+    (routes.match(/^\s*const studentRoutes = require\("\.\/student\.routes"\);?\s*$/gm) || []).length,
+    1
+  );
+
+  assert.equal(
+    (routes.match(/^\s*router\.use\("\/students",\s*studentRoutes\);?\s*$/gm) || []).length,
+    1
+  );
 });
+
 
 test("the excluded Prisma models are still declared in the schema (found next to src if the prisma folder is present)", t => {
   const candidates = [path.join(__dirname, "../prisma/schema.prisma"), path.join(__dirname, "../../prisma/schema.prisma")];
