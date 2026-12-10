@@ -148,21 +148,21 @@ const getOverviewAnalytics = async (academicYear) => {
       in: PLACED_STATUSES,
     },
     ...(year && {
-    student: {
-      is: {
-        graduationYear: year.graduationYear,
+      student: {
+        is: {
+          graduationYear: year.graduationYear,
+        },
       },
-    },
-  }),
-};
+    }),
+  };
 
   const driveWhere = year
     ? {
-        driveDate: {
-          gte: year.startDate,
-          lt: year.endDate,
-        },
-      }
+      driveDate: {
+        gte: year.startDate,
+        lt: year.endDate,
+      },
+    }
     : {};
 
   const [
@@ -400,37 +400,37 @@ const getMonthlyAnalytics = async ({
 
   // Calculate successful selection and offer statistics.
   for (const selection of selections) {
-  const key = getMonthKey(selection.selectedAt);
-  const monthRecord = monthlyMap.get(key);
+    const key = getMonthKey(selection.selectedAt);
+    const monthRecord = monthlyMap.get(key);
 
-  if (!monthRecord) continue;
+    if (!monthRecord) continue;
 
-  monthRecord.studentsSelected++;
+    monthRecord.studentsSelected++;
 
-  if (selection.status === "OFFER_ACCEPTED") {
-    monthRecord.offersAccepted++;
-  }
+    if (selection.status === "OFFER_ACCEPTED") {
+      monthRecord.offersAccepted++;
+    }
 
-  // Only successful placements contribute to package statistics.
-  if (PLACED_STATUSES.includes(selection.status)) {
-    const packageValue = Number(selection.packageLPA);
+    // Only successful placements contribute to package statistics.
+    if (PLACED_STATUSES.includes(selection.status)) {
+      const packageValue = Number(selection.packageLPA);
 
-    if (
-      Number.isFinite(packageValue) &&
-      packageValue > 0
-    ) {
-      monthRecord.packageTotal += packageValue;
-      monthRecord.packageCount++;
+      if (
+        Number.isFinite(packageValue) &&
+        packageValue > 0
+      ) {
+        monthRecord.packageTotal += packageValue;
+        monthRecord.packageCount++;
+      }
     }
   }
-}
 
   return monthlyData.map((record) => {
     const averagePackageLPA =
       record.packageCount > 0
         ? roundToTwo(
-            record.packageTotal / record.packageCount
-          )
+          record.packageTotal / record.packageCount
+        )
         : 0;
 
     return {
@@ -519,9 +519,9 @@ const getDepartmentsAnalytics = async ({
     const averagePackageLPA =
       packages.length > 0
         ? roundToTwo(
-            packages.reduce((sum, value) => sum + value, 0) /
-              packages.length
-          )
+          packages.reduce((sum, value) => sum + value, 0) /
+          packages.length
+        )
         : 0;
 
     const highestPackageLPA =
@@ -652,9 +652,9 @@ const getCompaniesAnalytics = async ({
     const averagePackageLPA =
       validPackages.length > 0
         ? roundToTwo(
-            validPackages.reduce((sum, value) => sum + value, 0) /
-              validPackages.length
-          )
+          validPackages.reduce((sum, value) => sum + value, 0) /
+          validPackages.length
+        )
         : 0;
 
     const highestPackageLPA =
@@ -728,18 +728,18 @@ const getYearlyAnalytics = async ({
     const selections = await prisma.studentSelection.findMany({
       where: {
         status: {
-        in: PLACED_STATUSES,
-      },
+          in: PLACED_STATUSES,
+        },
 
-      selectedAt: {
-        gte: new Date(Date.UTC(startYear, 6, 1)),
-        lt: new Date(Date.UTC(startYear + 1, 6, 1)),
-      },
+        selectedAt: {
+          gte: new Date(Date.UTC(startYear, 6, 1)),
+          lt: new Date(Date.UTC(startYear + 1, 6, 1)),
+        },
 
-      student: {
-        is: studentWhere,
+        student: {
+          is: studentWhere,
+        },
       },
-    },
 
       select: {
         studentId: true,
@@ -766,9 +766,9 @@ const getYearlyAnalytics = async ({
     const averagePackageLPA =
       packages.length > 0
         ? roundToTwo(
-            packages.reduce((sum, value) => sum + value, 0) /
-              packages.length
-          )
+          packages.reduce((sum, value) => sum + value, 0) /
+          packages.length
+        )
         : 0;
 
     const highestPackageLPA =

@@ -19,14 +19,14 @@ enum Role {
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         Role     @default(STUDENT)
-  createdAt    DateTime @default(now())
-  mustChangePassword Boolean @default(true)
-  isActive Boolean @default(true)
+  id                 Int      @id @default(autoincrement())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  role               Role     @default(STUDENT)
+  createdAt          DateTime @default(now())
+  mustChangePassword Boolean  @default(true)
+  isActive           Boolean  @default(true)
 
   studentProfile    Student?
   academicImports   AcademicImportBatch[]
@@ -75,14 +75,25 @@ model Student {
   importRows          AcademicImportRow[]
 }
 
+enum DocumentStorageProvider {
+  LOCAL
+  CLOUDINARY
+}
+
 model StudentDocument {
-  id               Int      @id @default(autoincrement())
-  studentId        Int
-  uploadedByUserId Int?
-  documentType     String
-  fileName         String
-  fileUrl          String
-  uploadedAt       DateTime @default(now())
+  id                     Int                     @id @default(autoincrement())
+  studentId              Int
+  uploadedByUserId       Int?
+  documentType           String
+  fileName               String
+  fileUrl                String?
+  storageProvider        DocumentStorageProvider @default(LOCAL)
+  cloudinaryPublicId     String?                 @unique
+  cloudinaryAssetId      String?                 @unique
+  cloudinaryResourceType String?
+  cloudinaryDeliveryType String?
+  fileFormat             String?
+  uploadedAt             DateTime                @default(now())
 
   student    Student @relation(fields: [studentId], references: [id])
   uploadedBy User?   @relation("DocumentUploader", fields: [uploadedByUserId], references: [id])
@@ -300,16 +311,16 @@ enum EmailCampaignStatus {
 }
 
 model EmailCampaign {
-  id              Int                 @id @default(autoincrement())
-  driveId         Int
-  createdByUserId Int
-  subject         String
-  body            String
-  status          EmailCampaignStatus @default(DRAFT)
-  createdAt       DateTime            @default(now())
-  confirmedAt     DateTime?
-  startedAt       DateTime?
-  completedAt     DateTime?
+  id                 Int                 @id @default(autoincrement())
+  driveId            Int
+  createdByUserId    Int
+  subject            String
+  body               String
+  status             EmailCampaignStatus @default(DRAFT)
+  createdAt          DateTime            @default(now())
+  confirmedAt        DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
   cancellationReason String?
 
   drive      PlacementDrive   @relation(fields: [driveId], references: [id])

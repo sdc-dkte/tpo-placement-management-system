@@ -60,284 +60,284 @@ const getOverview = async (req, res) => {
 
 
 const getMonthly = async (req, res) => {
-    try {
-        // Helper for returning validation errors.
-        const badRequest = (message) => {
-            const error = new Error(message);
-            error.statusCode = 400;
-            throw error;
-        };
+  try {
+    // Helper for returning validation errors.
+    const badRequest = (message) => {
+      const error = new Error(message);
+      error.statusCode = 400;
+      throw error;
+    };
 
-        // 1. Reject unsupported query parameters.
-        const allowedParams = [
-            "academicYear",
-            "year",
-            "departmentId",
-            "companyId"
-        ];
+    // 1. Reject unsupported query parameters.
+    const allowedParams = [
+      "academicYear",
+      "year",
+      "departmentId",
+      "companyId"
+    ];
 
-        const unknownParams = Object.keys(req.query).filter(
-            (key) => !allowedParams.includes(key)
-        );
+    const unknownParams = Object.keys(req.query).filter(
+      (key) => !allowedParams.includes(key)
+    );
 
-        if (unknownParams.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: `Unsupported query parameter: ${unknownParams.join(", ")}`
-            });
-        }
-
-        // 2. Read single string query values.
-        const getStringParam = (key) => {
-            const value = req.query[key];
-
-            if (value === undefined) {
-                return undefined;
-            }
-
-            if (
-                typeof value !== "string" ||
-                value.trim() === ""
-            ) {
-                badRequest(`${key} must be a valid non-empty value.`);
-            }
-
-            return value.trim();
-        };
-
-        const academicYear = getStringParam("academicYear");
-        const yearValue = getStringParam("year");
-        const departmentValue = getStringParam("departmentId");
-        const companyValue = getStringParam("companyId");
-
-        // 3. Do not allow academicYear and year together.
-        if (academicYear && yearValue) {
-            badRequest(
-                "Provide either academicYear or year, not both."
-            );
-        }
-
-        // 4. Validate academic year.
-        if (academicYear !== undefined) {
-            const match = /^(\d{4})-(\d{2})$/.exec(academicYear);
-
-            if (!match) {
-                badRequest(
-                    "academicYear must follow YYYY-YY format, e.g. 2026-27."
-                );
-            }
-
-            const start = Number(match[1]);
-            const end = Number(match[2]);
-
-            if (
-                start < 1900 ||
-                start > 2099 ||
-                end !== (start + 1) % 100
-            ) {
-                badRequest(
-                    "Invalid academicYear. The ending year must be the next year."
-                );
-            }
-        }
-
-        // 5. Validate calendar year.
-        let year;
-
-        if (yearValue !== undefined) {
-            if (!/^\d{4}$/.test(yearValue)) {
-                badRequest(
-                    "year must be a four-digit calendar year."
-                );
-            }
-
-            year = Number(yearValue);
-
-            if (year < 1900 || year > 2099) {
-                badRequest(
-                    "year must be between 1900 and 2100."
-                );
-            }
-        }
-
-        // 6. Validate positive integer IDs.
-        const parseId = (value, fieldName) => {
-            if (value === undefined) {
-                return undefined;
-            }
-
-            if (!/^[1-9]\d*$/.test(value)) {
-                badRequest(
-                    `${fieldName} must be a positive integer.`
-                );
-            }
-
-            const parsed = Number(value);
-
-            if (!Number.isSafeInteger(parsed)) {
-                badRequest(
-                    `${fieldName} is outside the valid integer range.`
-                );
-            }
-
-            return parsed;
-        };
-
-        const departmentId = parseId(
-            departmentValue,
-            "departmentId"
-        );
-
-        const companyId = parseId(
-            companyValue,
-            "companyId"
-        );
-
-        // 7. Call service.
-        const data = await getMonthlyAnalytics({
-            academicYear,
-            year,
-            departmentId,
-            companyId
-        });
-
-        return res.status(200).json({
-            success: true,
-            data
-        });
-
-    } catch (error) {
-        if (error.statusCode === 400) {
-            return res.status(400).json({
-                success: false,
-                message: error.message
-            });
-        }
-
-        console.error("Monthly analytics error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "An internal server error occurred."
-        });
+    if (unknownParams.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Unsupported query parameter: ${unknownParams.join(", ")}`
+      });
     }
+
+    // 2. Read single string query values.
+    const getStringParam = (key) => {
+      const value = req.query[key];
+
+      if (value === undefined) {
+        return undefined;
+      }
+
+      if (
+        typeof value !== "string" ||
+        value.trim() === ""
+      ) {
+        badRequest(`${key} must be a valid non-empty value.`);
+      }
+
+      return value.trim();
+    };
+
+    const academicYear = getStringParam("academicYear");
+    const yearValue = getStringParam("year");
+    const departmentValue = getStringParam("departmentId");
+    const companyValue = getStringParam("companyId");
+
+    // 3. Do not allow academicYear and year together.
+    if (academicYear && yearValue) {
+      badRequest(
+        "Provide either academicYear or year, not both."
+      );
+    }
+
+    // 4. Validate academic year.
+    if (academicYear !== undefined) {
+      const match = /^(\d{4})-(\d{2})$/.exec(academicYear);
+
+      if (!match) {
+        badRequest(
+          "academicYear must follow YYYY-YY format, e.g. 2026-27."
+        );
+      }
+
+      const start = Number(match[1]);
+      const end = Number(match[2]);
+
+      if (
+        start < 1900 ||
+        start > 2099 ||
+        end !== (start + 1) % 100
+      ) {
+        badRequest(
+          "Invalid academicYear. The ending year must be the next year."
+        );
+      }
+    }
+
+    // 5. Validate calendar year.
+    let year;
+
+    if (yearValue !== undefined) {
+      if (!/^\d{4}$/.test(yearValue)) {
+        badRequest(
+          "year must be a four-digit calendar year."
+        );
+      }
+
+      year = Number(yearValue);
+
+      if (year < 1900 || year > 2099) {
+        badRequest(
+          "year must be between 1900 and 2100."
+        );
+      }
+    }
+
+    // 6. Validate positive integer IDs.
+    const parseId = (value, fieldName) => {
+      if (value === undefined) {
+        return undefined;
+      }
+
+      if (!/^[1-9]\d*$/.test(value)) {
+        badRequest(
+          `${fieldName} must be a positive integer.`
+        );
+      }
+
+      const parsed = Number(value);
+
+      if (!Number.isSafeInteger(parsed)) {
+        badRequest(
+          `${fieldName} is outside the valid integer range.`
+        );
+      }
+
+      return parsed;
+    };
+
+    const departmentId = parseId(
+      departmentValue,
+      "departmentId"
+    );
+
+    const companyId = parseId(
+      companyValue,
+      "companyId"
+    );
+
+    // 7. Call service.
+    const data = await getMonthlyAnalytics({
+      academicYear,
+      year,
+      departmentId,
+      companyId
+    });
+
+    return res.status(200).json({
+      success: true,
+      data
+    });
+
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    console.error("Monthly analytics error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An internal server error occurred."
+    });
+  }
 };
 
 const getDepartments = async (req, res) => {
 
-    try {
+  try {
 
-        const allowedParams = [
-            "academicYear",
-            "departmentId"
-        ];
+    const allowedParams = [
+      "academicYear",
+      "departmentId"
+    ];
 
-        // Reject unknown query parameters
-        const unknownParams = Object.keys(req.query).filter(
-            (param) => !allowedParams.includes(param)
-        );
+    // Reject unknown query parameters
+    const unknownParams = Object.keys(req.query).filter(
+      (param) => !allowedParams.includes(param)
+    );
 
-        if (unknownParams.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: `Invalid query parameter(s): ${unknownParams.join(", ")}`
-            });
-        }
+    if (unknownParams.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid query parameter(s): ${unknownParams.join(", ")}`
+      });
+    }
 
-        let { academicYear, departmentId } = req.query;
+    let { academicYear, departmentId } = req.query;
 
-        // Validate academicYear
-        if (academicYear !== undefined) {
+    // Validate academicYear
+    if (academicYear !== undefined) {
 
-            if (
-                typeof academicYear !== "string" ||
-                !/^\d{4}-\d{2}$/.test(academicYear)
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "academicYear must be in YYYY-YY format"
-                });
-            }
-
-            const [startYear, endYear] = academicYear.split("-").map(Number);
-
-            if (
-                endYear !== (startYear + 1) % 100 ||
-                startYear < 1900 ||
-                startYear > 2099
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid academic year"
-                });
-            }
-
-        } else {
-
-            // Default to the current academic year
-            const today = new Date();
-
-            const currentYear = today.getUTCFullYear();
-
-            const startYear = today.getUTCMonth() >= 6
-            ? currentYear
-            : currentYear - 1;
-
-            academicYear =
-                `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
-        }
-
-        // Validate departmentId
-        if (departmentId !== undefined) {
-
-            if (
-                typeof departmentId !== "string" ||
-                !/^[1-9]\d*$/.test(departmentId)
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "departmentId must be a positive integer"
-                });
-            }
-
-            departmentId = Number(departmentId);
-
-            if (!Number.isSafeInteger(departmentId)) {
-                return res.status(400).json({
-                success: false,
-                message: "departmentId must be a positive safe integer."
-            });
-}
-
-        }
-
-        const data = await getDepartmentsAnalytics({
-            academicYear,
-            departmentId
+      if (
+        typeof academicYear !== "string" ||
+        !/^\d{4}-\d{2}$/.test(academicYear)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "academicYear must be in YYYY-YY format"
         });
+      }
 
-        return res.status(200).json({
-            success: true,
-            data
+      const [startYear, endYear] = academicYear.split("-").map(Number);
+
+      if (
+        endYear !== (startYear + 1) % 100 ||
+        startYear < 1900 ||
+        startYear > 2099
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid academic year"
         });
+      }
 
-    } catch (error) {
+    } else {
+
+      // Default to the current academic year
+      const today = new Date();
+
+      const currentYear = today.getUTCFullYear();
+
+      const startYear = today.getUTCMonth() >= 6
+        ? currentYear
+        : currentYear - 1;
+
+      academicYear =
+        `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+    }
+
+    // Validate departmentId
+    if (departmentId !== undefined) {
+
+      if (
+        typeof departmentId !== "string" ||
+        !/^[1-9]\d*$/.test(departmentId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "departmentId must be a positive integer"
+        });
+      }
+
+      departmentId = Number(departmentId);
+
+      if (!Number.isSafeInteger(departmentId)) {
+        return res.status(400).json({
+          success: false,
+          message: "departmentId must be a positive safe integer."
+        });
+      }
+
+    }
+
+    const data = await getDepartmentsAnalytics({
+      academicYear,
+      departmentId
+    });
+
+    return res.status(200).json({
+      success: true,
+      data
+    });
+
+  } catch (error) {
 
     if (error instanceof ValidationError) {
-        return res.status(400).json({
-            success: false,
-            message: error.message
-        });
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
     }
 
     console.error("Departments Analytics Error:", error);
 
     return res.status(500).json({
-        success: false,
-        message: "Failed to fetch department analytics"
+      success: false,
+      message: "Failed to fetch department analytics"
     });
 
-}
+  }
 };
 
 
@@ -365,29 +365,29 @@ const getCompanies = async (req, res) => {
 
     // Validate academic year.
     if (academicYear !== undefined) {
-  if (
-    typeof academicYear !== "string" ||
-    !/^\d{4}-\d{2}$/.test(academicYear)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid academicYear. Use format YYYY-YY, e.g. 2026-27.",
-    });
-  }
+      if (
+        typeof academicYear !== "string" ||
+        !/^\d{4}-\d{2}$/.test(academicYear)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid academicYear. Use format YYYY-YY, e.g. 2026-27.",
+        });
+      }
 
-  const [startYear, endYear] = academicYear.split("-").map(Number);
+      const [startYear, endYear] = academicYear.split("-").map(Number);
 
-  if (
-    startYear < 1900 ||
-    startYear > 2099 ||
-    endYear !== (startYear + 1) % 100
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid academicYear. The ending year must be the next year and the starting year must be between 1900 and 2099.",
-    });
-  }
-}
+      if (
+        startYear < 1900 ||
+        startYear > 2099 ||
+        endYear !== (startYear + 1) % 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid academicYear. The ending year must be the next year and the starting year must be between 1900 and 2099.",
+        });
+      }
+    }
 
     // Default to the current academic year (July-June).
     const now = new Date();
@@ -434,20 +434,20 @@ const getCompanies = async (req, res) => {
       data,
     });
   } catch (error) {
-  if (error instanceof ValidationError) {
-    return res.status(400).json({
+    if (error instanceof ValidationError) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    console.error("Companies analytics error:", error);
+
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Failed to fetch company analytics.",
     });
   }
-
-  console.error("Companies analytics error:", error);
-
-  return res.status(500).json({
-    success: false,
-    message: "Failed to fetch company analytics.",
-  });
-}
 };
 
 const getYearly = async (req, res) => {
@@ -568,20 +568,20 @@ const getYearly = async (req, res) => {
     });
 
   } catch (error) {
-  if (error instanceof ValidationError) {
-    return res.status(400).json({
+    if (error instanceof ValidationError) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    console.error("Yearly analytics error:", error);
+
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Failed to fetch yearly analytics."
     });
   }
-
-  console.error("Yearly analytics error:", error);
-
-  return res.status(500).json({
-    success: false,
-    message: "Failed to fetch yearly analytics."
-  });
-}
 };
 
 module.exports = {
