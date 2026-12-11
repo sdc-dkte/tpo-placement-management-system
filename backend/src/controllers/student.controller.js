@@ -594,6 +594,7 @@ const getStudents = async (req, res) => {
                         select: {
                             name: true,
                             email: true,
+                            isActive: true,
                         },
                     },
                     department: {
