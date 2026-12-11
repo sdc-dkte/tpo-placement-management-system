@@ -3,6 +3,7 @@ class ValidationError extends Error {
     super(message);
     this.name = "ValidationError";
     this.statusCode = 400;
+    this.code = "VALIDATION_ERROR";
   }
 }
 

@@ -3,11 +3,17 @@ const prisma = require("../prismaClient");
 /**
  * Evaluates whether a student meets the criteria for a placement drive.
  *
- * @param {Object} student - Student record including department, selection, etc.
- * @param {Object} criteria - EligibilityCriteria model instance
- * @param {Array<number>} eligibleBranchIds - Array of department IDs eligible for the drive
- * @param {Array<number>} eligibleYears - Array of graduation years eligible for the drive
- * @returns {{ isEligible: boolean, reasons: string[] }}
+ * @param {Object} student - Student record including department, selection, and user status.
+ * @param {Object} criteria - EligibilityCriteria model instance.
+ * @param {Array<number>} eligibleBranchIds - Department IDs eligible for the drive.
+ * @param {Array<number>} eligibleYears - Graduation years eligible for the drive.
+ * @param {boolean} exceptionApproved - Whether an active TPO-approved exception applies.
+ * @returns {{
+ *   isEligible: boolean,
+ *   reasons: string[],
+ *   failedCriteria: string[],
+ *   isExceptionApproved: boolean
+ * }}
  */
 
 const isValidNumber = (value, min, max) =>
@@ -20,9 +26,14 @@ const evaluateStudentEligibility = (
     student,
     criteria = {},
     eligibleBranchIds = [],
-    eligibleYears = []
+    eligibleYears = [],
+    exceptionApproved = false
 ) => {
     const reasons = [];
+
+    if (student.user?.isActive === false) {
+        reasons.push("Student account is inactive.");
+    }
 
     // 1. Department / Branch Check
     if (Array.isArray(eligibleBranchIds) && eligibleBranchIds.length > 0) {
@@ -131,9 +142,13 @@ const evaluateStudentEligibility = (
 
         // 7. Previous Placement / Single Offer Policy Check
         if (criteria.allowPreviousPlacement === false) {
-            const hasSelection = student.selection != null;
+            const hasPreviousPlacement =
+                student.selection != null &&
+                ["SELECTED", "OFFER_ACCEPTED"].includes(
+                    student.selection.status
+                );
 
-            if (hasSelection) {
+            if (hasPreviousPlacement) {
                 reasons.push(
                     "Student has already been placed and this drive does not permit previously placed students."
                 );
@@ -142,9 +157,12 @@ const evaluateStudentEligibility = (
 
     }
 
+
     return {
-        isEligible: reasons.length === 0,
+        isEligible: reasons.length === 0 || exceptionApproved,
         reasons,
+        failedCriteria: reasons,
+        isExceptionApproved: exceptionApproved,
     };
 };
 
@@ -251,7 +269,14 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
     const candidates = await prisma.student.findMany({
         where,
         include: {
-            user: { select: { id: true, name: true, email: true } },
+            user: {
+                select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    isActive: true,
+                },
+            },
             department: { select: { id: true, name: true, code: true } },
             selection: {
                 select: { id: true, driveId: true, status: true, packageLPA: true },
@@ -260,13 +285,40 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
         orderBy: [{ CGPA: "desc" }, { PRN: "asc" }],
     });
 
+    // Fetch active eligibility exceptions for these students and this drive
+    const exceptions = await prisma.driveEligibilityException.findMany({
+        where: {
+            driveId: driveIdNum,
+            studentId: {
+                in: candidates.map((student) => student.id),
+            },
+            isActive: true,
+        },
+        select: {
+            studentId: true,
+            reasonCode: true,
+            reasonDetails: true,
+            approvedAt: true,
+            approvedByUserId: true,
+        },
+    });
+
+    const exceptionMap = new Map(
+        exceptions.map((exception) => [exception.studentId, exception])
+    );
+
     // Run evaluation engine for all candidates
     const evaluated = candidates.map((student) => {
+        const exception = exceptionMap.get(student.id);
+
+        const isAccountActive = student.user?.isActive === true;
+
         const evaluation = evaluateStudentEligibility(
             student,
             criteria,
             eligibleBranchIds,
-            eligibleYears
+            eligibleYears,
+            isAccountActive && Boolean(exception)
         );
 
         return {
@@ -288,6 +340,16 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
             isPlaced: Boolean(student.selection),
             isEligible: evaluation.isEligible,
             reasons: evaluation.reasons,
+            failedCriteria: evaluation.failedCriteria,
+            isExceptionApproved: evaluation.isExceptionApproved,
+            exception: exception
+                ? {
+                    reasonCode: exception.reasonCode,
+                    reasonDetails: exception.reasonDetails,
+                    approvedAt: exception.approvedAt,
+                    approvedByUserId: exception.approvedByUserId,
+                }
+                : null,
         };
     });
 
@@ -401,12 +463,36 @@ const checkStudentDriveEligibility = async (studentId, driveId) => {
         include: {
             department: true,
             selection: true,
+            user: {
+                select: {
+                    isActive: true,
+                },
+            },
         },
     });
 
     if (!student) {
         return { notFound: true, message: "Student record not found." };
     }
+
+    const exception = await prisma.driveEligibilityException.findUnique({
+        where: {
+            studentId_driveId: {
+                studentId: Number(studentId),
+                driveId: Number(driveId),
+            },
+        },
+        select: {
+            isActive: true,
+            reasonCode: true,
+            reasonDetails: true,
+            approvedAt: true,
+            approvedByUserId: true,
+        },
+    });
+
+    const isExceptionApproved =
+        student.user?.isActive === true && exception?.isActive === true;
 
     const eligibleBranchIds = drive.eligibleBranches.map((b) => b.departmentId);
     const eligibleYears = drive.eligibleYears.map((y) => y.graduationYear);
@@ -415,8 +501,10 @@ const checkStudentDriveEligibility = async (studentId, driveId) => {
         student,
         drive.eligibilityCriteria,
         eligibleBranchIds,
-        eligibleYears
+        eligibleYears,
+        isExceptionApproved
     );
+
 
     return {
         driveId: drive.id,
@@ -424,6 +512,15 @@ const checkStudentDriveEligibility = async (studentId, driveId) => {
         status: drive.status,
         isEligible: evaluation.isEligible,
         reasons: evaluation.reasons,
+        failedCriteria: evaluation.failedCriteria,
+        isExceptionApproved: evaluation.isExceptionApproved,
+        exception: isExceptionApproved
+            ? {
+                reasonCode: exception.reasonCode,
+                reasonDetails: exception.reasonDetails,
+                approvedAt: exception.approvedAt,
+            }
+            : null,
     };
 };
 

@@ -21,6 +21,7 @@ const reportRoutes = require("./report.routes");
 const documentRoutes = require("./document.routes");
 const emailCampaignRoutes = require("./emailCampaign.routes");
 const departmentRoutes = require("./department.routes");
+const analyticsRoutes = require("./analytics.routes");
 
 // API route registration
 router.use("/health", healthRoutes);
@@ -40,5 +41,6 @@ router.use("/reports", reportRoutes);
 router.use("/documents", documentRoutes);
 router.use("/email-campaigns", emailCampaignRoutes);
 router.use("/departments", departmentRoutes);
+router.use("/analytics", analyticsRoutes);
 
 module.exports = router;
