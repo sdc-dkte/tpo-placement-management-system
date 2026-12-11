@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Info, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertCircle, RefreshCw, ShieldAlert } from "lucide-react";
 import { useAuth } from "../../../context/useAuth";
 import {
   getDashboardOverviewApi,
@@ -13,7 +13,11 @@ import {
   getAnalyticsCompaniesApi,
   getAnalyticsYearlyApi,
 } from "../../../api/analytics";
-import { DEFAULT_FILTERS, validateYearRange } from "./analyticsUtils";
+import {
+  DEFAULT_FILTERS,
+  extractApiErrorMessage,
+  validateYearRange,
+} from "./analyticsUtils";
 import AnalyticsFilterToolbar from "./AnalyticsFilterToolbar";
 import AnalyticsKpiStrip from "./AnalyticsKpiStrip";
 import BranchMatrixPanel from "./BranchMatrixPanel";
@@ -43,14 +47,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
   const [companiesAnalytics, setCompaniesAnalytics] = useState(null);
   const [yearlyAnalytics, setYearlyAnalytics] = useState(null);
 
-  const [pendingEndpoints, setPendingEndpoints] = useState({
-    overview: false,
-    departments: false,
-    monthly: false,
-    companies: false,
-    yearly: false,
-  });
-
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [validationError, setValidationError] = useState(null);
@@ -62,6 +58,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
   const handleHttpError = useCallback(
     async (err) => {
       const status = err?.status;
+      const message = extractApiErrorMessage(err);
       if (status === 401) {
         if (logout) {
           await logout().catch(() => {});
@@ -71,12 +68,12 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
       }
       if (status === 403) {
         setAccessDeniedError(
-          err?.message || "Access restricted to TPO Admin / Staff accounts."
+          message || "Access restricted to TPO Admin / Staff accounts."
         );
         return "FORBIDDEN";
       }
       if (status === 400) {
-        setValidationError(err?.message || "Invalid analytics filter parameters.");
+        setValidationError(message || "Invalid analytics filter parameters.");
         return "BAD_REQUEST";
       }
       return "SERVER_OR_OTHER";
@@ -84,32 +81,50 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     [logout, navigate]
   );
 
-  // Load reference lists (departments + companies) once on mount
+  // Load reference lists (departments + active companies)
   const loadReferenceLists = useCallback(async () => {
     const [deptRes, compRes] = await Promise.allSettled([
       getAnalyticsDepartmentsListApi({ limit: 50 }),
-      getAnalyticsCompaniesListApi({ limit: 100 }),
+      getAnalyticsCompaniesListApi({ limit: 100, isActive: true }),
     ]);
+
+    let refError = null;
 
     if (deptRes.status === "fulfilled") {
       setDepartments(Array.isArray(deptRes.value?.data) ? deptRes.value.data : []);
     } else {
       const handled = await handleHttpError(deptRes.reason);
-      if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return false;
+      if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") {
+        return { ok: false, refError: null };
+      }
+      if (handled === "SERVER_OR_OTHER") {
+        refError = extractApiErrorMessage(
+          deptRes.reason,
+          "Failed to load departments list."
+        );
+      }
     }
 
     if (compRes.status === "fulfilled") {
       setCompanies(Array.isArray(compRes.value?.data) ? compRes.value.data : []);
     } else {
       const handled = await handleHttpError(compRes.reason);
-      if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return false;
+      if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") {
+        return { ok: false, refError: null };
+      }
+      if (handled === "SERVER_OR_OTHER" && !refError) {
+        refError = extractApiErrorMessage(
+          compRes.reason,
+          "Failed to load companies list."
+        );
+      }
     }
 
-    return true;
+    return { ok: true, refError };
   }, [handleHttpError]);
 
   const fetchAnalytics = useCallback(
-    async (activeFilters, { background = false } = {}) => {
+    async (activeFilters, { background = false, initialRefError = null } = {}) => {
       const requestId = ++requestCounterRef.current;
 
       if (background) {
@@ -118,7 +133,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         setIsLoading(true);
       }
 
-      setServerError(null);
+      setServerError(initialRefError);
       setAccessDeniedError(null);
 
       const rangeError = validateYearRange(
@@ -126,6 +141,10 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         activeFilters.toYear
       );
       setValidationError(rangeError);
+
+      if (rangeError) {
+        setYearlyAnalytics([]);
+      }
 
       const deptId = activeFilters.departmentId || undefined;
       const compId = activeFilters.companyId || undefined;
@@ -195,23 +214,10 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           }
         }
 
-        // Dashboard overview (live on main)
-        if (dashOverviewSettled.status === "fulfilled") {
-          setDashboardOverview(dashOverviewSettled.value?.data || null);
-        }
+        let firstServerFailure = initialRefError;
 
-        const nextPending = {
-          overview: false,
-          departments: false,
-          monthly: false,
-          companies: false,
-          yearly: false,
-        };
-        let firstServerFailure = null;
-
-        const inspectError = async (reason, key) => {
-          if (reason?.status === 404) {
-            nextPending[key] = true;
+        const inspectError = async (reason, { allow404Fallback = false } = {}) => {
+          if (allow404Fallback && reason?.status === 404) {
             return;
           }
           if (reason?.status === 400) {
@@ -219,17 +225,27 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             return;
           }
           if (!firstServerFailure) {
-            firstServerFailure =
-              reason?.message || "Failed to load institutional analytics data.";
+            firstServerFailure = extractApiErrorMessage(
+              reason,
+              "Failed to load institutional analytics data."
+            );
           }
         };
+
+        // /dashboard/overview (fallback source)
+        if (dashOverviewSettled.status === "fulfilled") {
+          setDashboardOverview(dashOverviewSettled.value?.data || null);
+        } else {
+          setDashboardOverview(null);
+          await inspectError(dashOverviewSettled.reason);
+        }
 
         // /analytics/overview
         if (anOverviewSettled.status === "fulfilled") {
           setAnalyticsOverview(anOverviewSettled.value?.data || null);
         } else {
           setAnalyticsOverview(null);
-          await inspectError(anOverviewSettled.reason, "overview");
+          await inspectError(anOverviewSettled.reason, { allow404Fallback: true });
         }
 
         // /analytics/departments (all 8 branches)
@@ -241,7 +257,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           );
         } else {
           setAllBranchesAnalytics(null);
-          await inspectError(allDeptsSettled.reason, "departments");
+          await inspectError(allDeptsSettled.reason, { allow404Fallback: true });
         }
 
         // /analytics/departments?departmentId=... (scoped KPI switch)
@@ -254,8 +270,8 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             setDashboardDeptFallback(null);
           } else {
             setScopedDepartmentKpi(null);
-            await inspectError(scopedDeptSettled.reason, "departments");
-            // Live fallback from /dashboard/departments/:id if PR #30 is 404
+            await inspectError(scopedDeptSettled.reason, { allow404Fallback: true });
+
             if (scopedDeptSettled.reason?.status === 404) {
               try {
                 const dashDept = await getDashboardDepartmentOverviewApi(deptId);
@@ -265,7 +281,18 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
               } catch (dashErr) {
                 const handled = await handleHttpError(dashErr);
                 if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
+                if (handled === "SERVER_OR_OTHER" && !firstServerFailure) {
+                  firstServerFailure = extractApiErrorMessage(
+                    dashErr,
+                    "Failed to load department metrics."
+                  );
+                }
+                if (requestId === requestCounterRef.current) {
+                  setDashboardDeptFallback(null);
+                }
               }
+            } else {
+              setDashboardDeptFallback(null);
             }
           }
         } else {
@@ -282,7 +309,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           );
         } else {
           setMonthlyAnalytics(null);
-          await inspectError(monthlySettled.reason, "monthly");
+          await inspectError(monthlySettled.reason, { allow404Fallback: true });
         }
 
         // /analytics/companies
@@ -294,7 +321,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           );
         } else {
           setCompaniesAnalytics(null);
-          await inspectError(companiesSettled.reason, "companies");
+          await inspectError(companiesSettled.reason, { allow404Fallback: true });
         }
 
         // /analytics/yearly
@@ -307,13 +334,12 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             );
           } else {
             setYearlyAnalytics(null);
-            await inspectError(yearlySettled.reason, "yearly");
+            await inspectError(yearlySettled.reason, { allow404Fallback: true });
           }
         }
 
         if (requestId !== requestCounterRef.current) return;
 
-        setPendingEndpoints(nextPending);
         if (firstServerFailure) {
           setServerError(firstServerFailure);
         }
@@ -327,14 +353,15 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     [handleHttpError]
   );
 
-  // Initial load
+  // Initial load with mount race-condition guard
   useEffect(() => {
     let active = true;
     (async () => {
-      const ok = await loadReferenceLists();
-      if (active && ok) {
-        await fetchAnalytics(DEFAULT_FILTERS);
-      } else if (active) {
+      const { ok, refError } = await loadReferenceLists();
+      if (!active) return;
+      if (ok && requestCounterRef.current === 0) {
+        await fetchAnalytics(DEFAULT_FILTERS, { initialRefError: refError });
+      } else if (!ok) {
         setIsLoading(false);
       }
     })();
@@ -354,8 +381,17 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     fetchAnalytics(DEFAULT_FILTERS, { background: true });
   };
 
-  const handleRefresh = () => {
-    fetchAnalytics(filters, { background: true });
+  const handleRefresh = async () => {
+    let refError = null;
+    if (departments.length === 0 || companies.length === 0) {
+      const refResult = await loadReferenceLists();
+      if (!refResult.ok) return;
+      refError = refResult.refError;
+    }
+    await fetchAnalytics(filters, {
+      background: true,
+      initialRefError: refError,
+    });
   };
 
   // Department id -> code map (since /analytics/departments omits departmentCode)
@@ -377,15 +413,40 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     [companies, filters.companyId]
   );
 
+  const hasDept = Boolean(filters.departmentId);
+  const hasCompany = Boolean(filters.companyId);
+
+  const isBranchMatrixFallback =
+    !Array.isArray(allBranchesAnalytics) &&
+    Array.isArray(dashboardOverview?.departmentSummaries);
+
+  const isCohortFallback =
+    (hasDept && !scopedDepartmentKpi && Boolean(dashboardDeptFallback)) ||
+    (!hasDept && !analyticsOverview && Boolean(dashboardOverview));
+
   const scopeSummary = useMemo(() => {
     const branchPart = selectedDepartment
       ? selectedDepartment.code || selectedDepartment.name
       : "All Branches";
-    const companyPart = selectedCompany ? ` · ${selectedCompany.name}` : "";
-    return `Showing scoped metrics for ${branchPart}${companyPart} · AY ${filters.academicYear}`;
-  }, [selectedDepartment, selectedCompany, filters.academicYear]);
 
-  // All 8 branches for BranchMatrixPanel (PR #30 first, /dashboard/overview fallback)
+    if (isCohortFallback || isBranchMatrixFallback) {
+      return `Showing live metrics for ${branchPart} · All-Time (Live)`;
+    }
+
+    if (selectedCompany) {
+      return `Showing ${branchPart} · AY ${filters.academicYear} (Company "${selectedCompany.name}" scoped to Monthly, Recruiters & CTC; Placement Rate, Branch Matrix & Yearly remain branch/season-wide)`;
+    }
+
+    return `Showing scoped metrics for ${branchPart} · AY ${filters.academicYear}`;
+  }, [
+    selectedDepartment,
+    selectedCompany,
+    filters.academicYear,
+    isCohortFallback,
+    isBranchMatrixFallback,
+  ]);
+
+  // All 8 branches for BranchMatrixPanel (/analytics/departments first, /dashboard/overview fallback)
   const branchRows = useMemo(() => {
     if (Array.isArray(allBranchesAnalytics)) {
       return allBranchesAnalytics.map((item) => ({
@@ -410,15 +471,20 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
 
   // Compute scoped KPIs strictly from real API data
   const kpis = useMemo(() => {
-    const hasDept = Boolean(filters.departmentId);
-    const hasCompany = Boolean(filters.companyId);
+    const activeScopedCompanies = Array.isArray(companiesAnalytics)
+      ? companiesAnalytics.filter(
+          (c) => (c.totalDrives || 0) > 0 || (c.studentsSelected || 0) > 0
+        )
+      : null;
 
     const activeCompanyRow =
-      hasCompany && Array.isArray(companiesAnalytics) && companiesAnalytics.length > 0
+      hasCompany && activeScopedCompanies && activeScopedCompanies.length > 0
+        ? activeScopedCompanies[0]
+        : hasCompany && Array.isArray(companiesAnalytics) && companiesAnalytics.length > 0
         ? companiesAnalytics[0]
         : null;
 
-    // Base cohort metrics (department-scoped -> overview -> dashboard fallback)
+    // Base cohort metrics (guarded so department mode never falls through to college-wide totals)
     let baseCohort = null;
     if (hasDept && scopedDepartmentKpi) {
       baseCohort = {
@@ -438,7 +504,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         averagePackageLPA: dashboardDeptFallback.averagePackage,
         highestPackageLPA: dashboardDeptFallback.highestPackage,
       };
-    } else if (analyticsOverview) {
+    } else if (!hasDept && analyticsOverview) {
       baseCohort = {
         totalStudents: analyticsOverview.totalStudents,
         placedStudents: analyticsOverview.placedStudents,
@@ -447,7 +513,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         averagePackageLPA: analyticsOverview.averagePackageLPA,
         highestPackageLPA: analyticsOverview.highestPackageLPA,
       };
-    } else if (dashboardOverview) {
+    } else if (!hasDept && dashboardOverview) {
       baseCohort = {
         totalStudents: dashboardOverview.totalStudents,
         placedStudents: dashboardOverview.placedStudents,
@@ -458,92 +524,104 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
       };
     }
 
-    // Participating companies / filtered recruiter count
+    // Participating companies / filtered recruiter count (matches TopRecruitersTable)
     let participatingCompanies = null;
-    if ((hasDept || hasCompany) && Array.isArray(companiesAnalytics)) {
-      participatingCompanies = companiesAnalytics.length;
-    } else if (analyticsOverview?.totalCompanies !== undefined) {
-      participatingCompanies = analyticsOverview.totalCompanies;
-    } else if (Array.isArray(companiesAnalytics)) {
-      participatingCompanies = companiesAnalytics.length;
+    let recruitersSubtext = "Across selected scope";
+
+    if (activeScopedCompanies !== null) {
+      participatingCompanies = activeScopedCompanies.length;
+      recruitersSubtext = hasDept
+        ? `With drives/selections (${selectedDepartment?.code || selectedDepartment?.name || "Branch"})`
+        : hasCompany
+        ? `Selected recruiter (${filters.academicYear})`
+        : `Active in AY ${filters.academicYear}`;
+    } else if (hasDept || hasCompany) {
+      participatingCompanies = null;
+      recruitersSubtext = "Unavailable in fallback mode";
     } else if (companies.length > 0) {
       participatingCompanies = companies.length;
+      recruitersSubtext = "All-time active companies";
     }
 
-    // Active / scoped drives count
+    // Season / Scoped / Active Drives count
     const ongoing = dashboardOverview?.ongoingDrives ?? 0;
     const upcoming = dashboardOverview?.upcomingDrives ?? 0;
-    let drivesLabel = "Active Drives";
-    let drivesCount = dashboardOverview ? ongoing + upcoming : null;
-    let drivesSubtext = dashboardOverview
-      ? `${ongoing} ongoing · ${upcoming} upcoming`
-      : "Live schedule";
+    let drivesLabel = "Season Drives";
+    let drivesCount = null;
+    let drivesSubtext = "Placement drive schedule";
 
-    if ((hasDept || hasCompany) && Array.isArray(companiesAnalytics)) {
-      const scopedDrives = companiesAnalytics.reduce(
-        (sum, c) => sum + (c.totalDrives || 0),
-        0
-      );
+    if (hasDept || hasCompany) {
       drivesLabel = "Scoped Drives";
-      drivesCount = scopedDrives;
-      drivesSubtext = `AY ${filters.academicYear} drives in scope`;
-    } else if (
-      analyticsOverview?.totalDrives !== undefined &&
-      !dashboardOverview
-    ) {
+      if (activeScopedCompanies !== null) {
+        drivesCount = activeScopedCompanies.reduce(
+          (sum, c) => sum + (c.totalDrives || 0),
+          0
+        );
+        drivesSubtext = `AY ${filters.academicYear} drives in scope`;
+      } else {
+        drivesCount = null;
+        drivesSubtext = "Unavailable in fallback mode";
+      }
+    } else if (analyticsOverview?.totalDrives !== undefined) {
       drivesLabel = "Season Drives";
       drivesCount = analyticsOverview.totalDrives;
       drivesSubtext = `Total drives in AY ${filters.academicYear}`;
+    } else if (dashboardOverview) {
+      drivesLabel = "Active Drives";
+      drivesCount = ongoing + upcoming;
+      drivesSubtext = `${ongoing} ongoing · ${upcoming} upcoming (All-Time)`;
     }
 
     // Top recruiter label for Highest CTC subtext
-    const topEarner = Array.isArray(companiesAnalytics)
-      ? [...companiesAnalytics]
-          .filter((c) => (c.highestPackageLPA || 0) > 0)
-          .sort((a, b) => (b.highestPackageLPA || 0) - (a.highestPackageLPA || 0))[0]
-      : null;
+    const topEarner =
+      activeScopedCompanies && activeScopedCompanies.length > 0
+        ? [...activeScopedCompanies]
+            .filter((c) => (c.highestPackageLPA || 0) > 0)
+            .sort((a, b) => (b.highestPackageLPA || 0) - (a.highestPackageLPA || 0))[0]
+        : null;
 
     const branchLabel = selectedDepartment
       ? selectedDepartment.code || selectedDepartment.name
       : "All Branches";
+    const periodLabel = isCohortFallback
+      ? "All-Time (Live)"
+      : filters.academicYear;
 
     const averagePackageLPA = activeCompanyRow
       ? activeCompanyRow.averagePackageLPA
-      : baseCohort?.averagePackageLPA;
+      : baseCohort?.averagePackageLPA ?? null;
 
     const highestPackageLPA = activeCompanyRow
       ? activeCompanyRow.highestPackageLPA
-      : baseCohort?.highestPackageLPA;
+      : baseCohort?.highestPackageLPA ?? null;
 
     return {
-      totalStudents: baseCohort?.totalStudents ?? 0,
-      placedStudents: baseCohort?.placedStudents ?? 0,
-      notPlacedStudents: baseCohort?.notPlacedStudents ?? 0,
-      placementPercentage: baseCohort?.placementPercentage ?? 0,
+      totalStudents: baseCohort?.totalStudents ?? null,
+      placedStudents: baseCohort?.placedStudents ?? null,
+      notPlacedStudents: baseCohort?.notPlacedStudents ?? null,
+      placementPercentage: baseCohort?.placementPercentage ?? null,
       averagePackageLPA,
       highestPackageLPA,
-      averageSubtext: activeCompanyRow
-        ? `${activeCompanyRow.companyName} · ${filters.academicYear}`
-        : `${branchLabel} · ${filters.academicYear}`,
-      highestSubtext: activeCompanyRow
-        ? `${activeCompanyRow.companyName} · ${filters.academicYear}`
-        : topEarner
-        ? `${topEarner.companyName} · ${filters.academicYear}`
-        : `Confirmed & selected (${filters.academicYear})`,
+      averageSubtext:
+        activeCompanyRow && !isCohortFallback
+          ? `${activeCompanyRow.companyName} · ${filters.academicYear}`
+          : `${branchLabel} · ${periodLabel}`,
+      highestSubtext:
+        activeCompanyRow && !isCohortFallback
+          ? `${activeCompanyRow.companyName} · ${filters.academicYear}`
+          : topEarner && !isCohortFallback
+          ? `${topEarner.companyName} · ${filters.academicYear}`
+          : `Confirmed & selected (${periodLabel})`,
       participatingCompanies,
       isFilteredRecruiters: hasDept || hasCompany,
-      recruitersSubtext: hasDept
-        ? `Scoped to ${branchLabel}`
-        : hasCompany
-        ? "Filtered recruiter"
-        : `Active in AY ${filters.academicYear}`,
+      recruitersSubtext,
       drivesLabel,
       drivesCount,
       drivesSubtext,
     };
   }, [
-    filters.departmentId,
-    filters.companyId,
+    hasDept,
+    hasCompany,
     filters.academicYear,
     companiesAnalytics,
     scopedDepartmentKpi,
@@ -552,14 +630,8 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     dashboardOverview,
     companies.length,
     selectedDepartment,
+    isCohortFallback,
   ]);
-
-  const anyPr30Pending =
-    pendingEndpoints.overview ||
-    pendingEndpoints.departments ||
-    pendingEndpoints.monthly ||
-    pendingEndpoints.companies ||
-    pendingEndpoints.yearly;
 
   if (accessDeniedError) {
     return (
@@ -613,18 +685,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         </div>
       )}
 
-      {/* Subtle notice when live /dashboard/* is active and PR #30 /analytics/* is pending merge */}
-      {!isLoading && anyPr30Pending && !serverError && (
-        <div className="bg-slate-50 border border-[#E5E7EB] rounded px-4 py-2.5 flex items-center gap-2 text-xs text-gray-600">
-          <Info className="w-4 h-4 text-gray-500 shrink-0" />
-          <span>
-            Showing live metrics from <code className="font-mono text-[#111827]">/dashboard/*</code>.
-            Extended seasonal, monthly, recruiter, and yearly panels will populate automatically once{" "}
-            <code className="font-mono text-[#111827]">/analytics/*</code> (PR #30) is merged to <code className="font-mono text-[#111827]">main</code>.
-          </span>
-        </div>
-      )}
-
       {/* 5 Scoped KPI Cards */}
       <AnalyticsKpiStrip kpis={kpis} isLoading={isLoading} />
 
@@ -634,13 +694,13 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           branches={branchRows}
           academicYear={filters.academicYear}
           selectedDepartmentId={filters.departmentId}
+          isFallback={isBranchMatrixFallback}
           isLoading={isLoading}
         />
 
         <MonthlyMomentumChart
           monthlyData={monthlyAnalytics}
           isLoading={isLoading}
-          isEndpointPending={pendingEndpoints.monthly}
         />
       </div>
 
@@ -650,7 +710,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           <TopRecruitersTable
             companies={companiesAnalytics}
             isLoading={isLoading}
-            isEndpointPending={pendingEndpoints.companies}
           />
         </div>
         <div className="lg:col-span-5">
@@ -658,8 +717,8 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             yearlyData={yearlyAnalytics}
             fromYear={filters.fromYear}
             toYear={filters.toYear}
+            validationError={validationError}
             isLoading={isLoading}
-            isEndpointPending={pendingEndpoints.yearly}
           />
         </div>
       </div>

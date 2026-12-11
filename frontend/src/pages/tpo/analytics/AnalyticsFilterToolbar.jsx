@@ -150,7 +150,7 @@ export default function AnalyticsFilterToolbar({
             type="button"
             onClick={onRefresh}
             disabled={isLoading || isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#FECC00] hover:bg-[#E5B800] disabled:opacity-60 text-[#111827] text-xs font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#FECC00] hover:bg-[#E5B800] disabled:opacity-60 disabled:cursor-not-allowed text-[#111827] text-xs font-bold transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
             <span>{isRefreshing ? "Refreshing..." : "Refresh Analytics"}</span>

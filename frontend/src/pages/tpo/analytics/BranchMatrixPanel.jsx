@@ -6,6 +6,7 @@ export default function BranchMatrixPanel({
   branches,
   academicYear,
   selectedDepartmentId,
+  isFallback = false,
   isLoading,
 }) {
   const sortedBranches = [...(branches || [])].sort((a, b) => {
@@ -30,7 +31,7 @@ export default function BranchMatrixPanel({
           </p>
         </div>
         <span className="text-[11px] font-semibold text-gray-600 bg-slate-50 border border-[#E5E7EB] rounded px-2 py-0.5 tabular-nums shrink-0">
-          AY {academicYear}
+          {isFallback ? "All-Time (Live)" : `AY ${academicYear}`}
         </span>
       </div>
 

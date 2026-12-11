@@ -6,8 +6,8 @@ export default function YearlyProgressionPanel({
   yearlyData,
   fromYear,
   toYear,
+  validationError,
   isLoading,
-  isEndpointPending,
 }) {
   const rows = [...(yearlyData || [])].sort((a, b) =>
     String(b.academicYear || "").localeCompare(String(a.academicYear || ""))
@@ -74,14 +74,14 @@ export default function YearlyProgressionPanel({
             <div key={idx} className="h-14 bg-slate-100 rounded" />
           ))}
         </div>
-      ) : isEndpointPending ? (
+      ) : validationError ? (
         <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
           <TrendingUp className="w-7 h-7 text-gray-300 mb-2" />
           <p className="text-xs font-semibold text-gray-700">
-            Yearly progression API pending merge
+            Invalid year range selected
           </p>
           <p className="text-[11px] text-gray-500 mt-0.5 max-w-xs">
-            Historical cohort comparisons load once <code className="font-mono">/analytics/yearly</code> (PR #30) is live.
+            {validationError}
           </p>
         </div>
       ) : rows.length === 0 || !hasAnyRecords ? (

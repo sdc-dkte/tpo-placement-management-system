@@ -5,7 +5,6 @@ import { formatLPA } from "./analyticsUtils";
 export default function TopRecruitersTable({
   companies,
   isLoading,
-  isEndpointPending,
 }) {
   const rows = [...(companies || [])]
     .filter((c) => (c.totalDrives || 0) > 0 || (c.studentsSelected || 0) > 0)
@@ -40,16 +39,6 @@ export default function TopRecruitersTable({
           {Array.from({ length: 5 }).map((_, idx) => (
             <div key={idx} className="h-8 bg-slate-100 rounded" />
           ))}
-        </div>
-      ) : isEndpointPending ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
-          <Briefcase className="w-7 h-7 text-gray-300 mb-2" />
-          <p className="text-xs font-semibold text-gray-700">
-            Recruiter analytics API pending merge
-          </p>
-          <p className="text-[11px] text-gray-500 mt-0.5 max-w-xs">
-            Company conversion and CTC breakdown loads once <code className="font-mono">/analytics/companies</code> (PR #30) is live.
-          </p>
         </div>
       ) : rows.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">

@@ -22,10 +22,14 @@ export default function AnalyticsKpiStrip({ kpis, isLoading }) {
     );
   }
 
-  const placed = kpis?.placedStudents ?? 0;
-  const total = kpis?.totalStudents ?? 0;
-  const notPlaced = kpis?.notPlacedStudents ?? Math.max(total - placed, 0);
-  const placementRate = kpis?.placementPercentage ?? 0;
+  const hasCohortCounts =
+    kpis?.totalStudents !== null && kpis?.totalStudents !== undefined;
+  const placed = hasCohortCounts ? (kpis.placedStudents ?? 0) : null;
+  const total = hasCohortCounts ? kpis.totalStudents : null;
+  const notPlaced = hasCohortCounts
+    ? (kpis.notPlacedStudents ?? Math.max(total - placed, 0))
+    : null;
+  const placementRate = kpis?.placementPercentage ?? null;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -36,14 +40,18 @@ export default function AnalyticsKpiStrip({ kpis, isLoading }) {
             Placement Rate
           </span>
           <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
-            {placed.toLocaleString()} / {total.toLocaleString()}
+            {hasCohortCounts
+              ? `${placed.toLocaleString()} / ${total.toLocaleString()}`
+              : "— / —"}
           </span>
         </div>
         <div className="text-2xl font-bold text-[#111827] tracking-tight mt-2 tabular-nums">
           {formatPercent(placementRate)}
         </div>
         <div className="text-[11px] text-gray-500 mt-1 tabular-nums">
-          {notPlaced.toLocaleString()} not yet placed
+          {hasCohortCounts
+            ? `${notPlaced.toLocaleString()} not yet placed`
+            : "Cohort metrics unavailable"}
         </div>
       </div>
 

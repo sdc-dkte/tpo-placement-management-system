@@ -17,12 +17,17 @@ export const ACADEMIC_YEAR_OPTIONS = [
 
 /**
  * Format CTC strictly in DKTE monetary format: ₹XX.XX LPA (no package tier labels).
+ * Returns "—" when missing, non-numeric, or <= 0.
  */
 export function formatLPA(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return "—";
   }
-  return `₹${Number(value).toFixed(2)} LPA`;
+  const num = Number(value);
+  if (num <= 0) {
+    return "—";
+  }
+  return `₹${num.toFixed(2)} LPA`;
 }
 
 /**
@@ -30,9 +35,21 @@ export function formatLPA(value) {
  */
 export function formatPercent(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return "0.0%";
+    return "—";
   }
   return `${Number(value).toFixed(1)}%`;
+}
+
+/**
+ * Extract the most specific backend error message (handles nested { error: { message } }).
+ */
+export function extractApiErrorMessage(err, fallback = "Request failed.") {
+  return (
+    err?.data?.error?.message ||
+    err?.data?.message ||
+    err?.message ||
+    fallback
+  );
 }
 
 /**

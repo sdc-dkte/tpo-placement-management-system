@@ -20,7 +20,6 @@ const SHORT_MONTHS = {
 export default function MonthlyMomentumChart({
   monthlyData,
   isLoading,
-  isEndpointPending,
 }) {
   const [hoveredIndex, setHoveredIndex] = useState(null);
 
@@ -84,16 +83,6 @@ export default function MonthlyMomentumChart({
         <div className="pt-6 space-y-3 animate-pulse">
           <div className="h-44 bg-slate-100 rounded" />
           <div className="h-3 w-48 bg-slate-100 rounded mx-auto" />
-        </div>
-      ) : isEndpointPending ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
-          <BarChart3 className="w-7 h-7 text-gray-300 mb-2" />
-          <p className="text-xs font-semibold text-gray-700">
-            Monthly analytics API pending merge
-          </p>
-          <p className="text-[11px] text-gray-500 mt-0.5 max-w-xs">
-            This panel populates automatically once <code className="font-mono">/analytics/monthly</code> (PR #30) is live.
-          </p>
         </div>
       ) : rows.length === 0 || !hasAnyValues ? (
         <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
@@ -159,17 +148,31 @@ export default function MonthlyMomentumChart({
                 return (
                   <g
                     key={item.month || idx}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${item.month}: ${selectedVal} selected, ${acceptedVal} offers accepted`}
                     onMouseEnter={() => setHoveredIndex(idx)}
                     onMouseLeave={() => setHoveredIndex(null)}
-                    className="cursor-pointer"
+                    onFocus={() => setHoveredIndex(idx)}
+                    onBlur={() => setHoveredIndex(null)}
+                    onClick={() =>
+                      setHoveredIndex((prev) => (prev === idx ? null : idx))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setHoveredIndex((prev) => (prev === idx ? null : idx));
+                      }
+                    }}
+                    className="cursor-pointer focus:outline-none"
                   >
-                    {/* Hover column highlight */}
+                    {/* Hover / focus column highlight */}
                     <rect
                       x={padLeft + idx * groupWidth + 2}
                       y={padTop}
                       width={Math.max(10, groupWidth - 4)}
                       height={plotHeight}
-                      fill={isHovered ? "#F8FAFC" : "transparent"}
+                      fill={isHovered ? "#F1F5F9" : "transparent"}
                     />
 
                     {/* Selected bar */}
@@ -228,7 +231,7 @@ export default function MonthlyMomentumChart({
                 </span>
               </>
             ) : (
-              <span>Hover any month bar group to inspect drive and offer details.</span>
+              <span>Hover, focus, or click any month bar group to inspect drive and offer details.</span>
             )}
           </div>
         </div>

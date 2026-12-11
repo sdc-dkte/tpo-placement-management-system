@@ -14,7 +14,7 @@ function buildQueryString(params = {}) {
   return str ? `?${str}` : "";
 }
 
-// ── LIVE ON `main` ────────────────────────────────────────────────────────────
+// ── DASHBOARD & REFERENCE ENDPOINTS ───────────────────────────────────────────
 
 /**
  * Fetch college-wide dashboard KPIs + all 8 department summaries.
@@ -43,15 +43,15 @@ export async function getAnalyticsDepartmentsListApi(params = {}) {
 }
 
 /**
- * Fetch companies list for Company filter dropdown.
- * GET /api/v1/companies?limit=100
+ * Fetch active companies list for Company filter dropdown.
+ * GET /api/v1/companies?limit=100&isActive=true
  */
 export async function getAnalyticsCompaniesListApi(params = {}) {
-  const qs = buildQueryString({ limit: 100, ...params });
+  const qs = buildQueryString({ limit: 100, isActive: true, ...params });
   return apiClient(`/companies${qs}`);
 }
 
-// ── PR #30 ANALYTICS MODULE ENDPOINTS ─────────────────────────────────────────
+// ── ANALYTICS MODULE ENDPOINTS (/analytics/*) ─────────────────────────────────
 
 /**
  * Fetch overall placement analytics for a single academic year.
