@@ -3,11 +3,17 @@ const prisma = require("../prismaClient");
 /**
  * Evaluates whether a student meets the criteria for a placement drive.
  *
- * @param {Object} student - Student record including department, selection, etc.
- * @param {Object} criteria - EligibilityCriteria model instance
- * @param {Array<number>} eligibleBranchIds - Array of department IDs eligible for the drive
- * @param {Array<number>} eligibleYears - Array of graduation years eligible for the drive
- * @returns {{ isEligible: boolean, reasons: string[] }}
+ * @param {Object} student - Student record including department, selection, and user status.
+ * @param {Object} criteria - EligibilityCriteria model instance.
+ * @param {Array<number>} eligibleBranchIds - Department IDs eligible for the drive.
+ * @param {Array<number>} eligibleYears - Graduation years eligible for the drive.
+ * @param {boolean} exceptionApproved - Whether an active TPO-approved exception applies.
+ * @returns {{
+ *   isEligible: boolean,
+ *   reasons: string[],
+ *   failedCriteria: string[],
+ *   isExceptionApproved: boolean
+ * }}
  */
 
 const isValidNumber = (value, min, max) =>
@@ -136,9 +142,13 @@ const evaluateStudentEligibility = (
 
         // 7. Previous Placement / Single Offer Policy Check
         if (criteria.allowPreviousPlacement === false) {
-            const hasSelection = student.selection != null;
+            const hasPreviousPlacement =
+                student.selection != null &&
+                ["SELECTED", "OFFER_ACCEPTED"].includes(
+                    student.selection.status
+                );
 
-            if (hasSelection) {
+            if (hasPreviousPlacement) {
                 reasons.push(
                     "Student has already been placed and this drive does not permit previously placed students."
                 );
