@@ -1,6 +1,10 @@
 const prisma = require("../prismaClient");
+const {
+    evaluateStudentEligibility,
+} = require("../services/eligibility.service");
 const bcrypt = require("bcrypt");
 const { Prisma } = require("@prisma/client");
+
 
 const PATHWAYS = ["HSC", "DIPLOMA"];
 
@@ -1236,6 +1240,11 @@ const getMyDrives = async (req, res) => {
                         status: true,
                     },
                 },
+                user: {
+                    select: {
+                        isActive: true,
+                    },
+                },
             },
         });
 
@@ -1301,98 +1310,45 @@ const getMyDrives = async (req, res) => {
             },
         });
 
+        const exceptions = await prisma.driveEligibilityException.findMany({
+            where: {
+                studentId: student.id,
+                driveId: {
+                    in: drives.map((drive) => drive.id),
+                },
+                isActive: true,
+            },
+            select: {
+                driveId: true,
+                reasonCode: true,
+                reasonDetails: true,
+                approvedAt: true,
+            },
+        });
+
+        const exceptionMap = new Map(
+            exceptions.map((exception) => [exception.driveId, exception])
+        );
+
         const data = drives.map((drive) => {
-            const reasons = [];
             const criteria = drive.eligibilityCriteria;
+            const exception = exceptionMap.get(drive.id);
+
+            const isAccountActive = student.user?.isActive === true;
+
+            const evaluation = evaluateStudentEligibility(
+                student,
+                criteria || {},
+                drive.eligibleBranches.map((branch) => branch.departmentId),
+                drive.eligibleYears.map((year) => year.graduationYear),
+                isAccountActive && Boolean(exception) && Boolean(criteria)
+            );
+
+            const reasons = [...evaluation.reasons];
 
             // Missing criteria should not silently make a student eligible.
             if (!criteria) {
                 reasons.push("Eligibility criteria are not configured");
-            } else {
-                if (
-                    student.CGPA === null ||
-                    student.CGPA < criteria.minimumCGPA
-                ) {
-                    reasons.push(
-                        `Minimum CGPA required: ${criteria.minimumCGPA}`
-                    );
-                }
-
-                if (
-                    student.tenthPercentage === null ||
-                    student.tenthPercentage < criteria.minimumTenth
-                ) {
-                    reasons.push(
-                        `Minimum 10th percentage required: ${criteria.minimumTenth}`
-                    );
-                }
-
-                if (student.academicPathway === "HSC") {
-                    if (
-                        criteria.minimumTwelfth !== null &&
-                        (
-                            student.twelfthPercentage === null ||
-                            student.twelfthPercentage < criteria.minimumTwelfth
-                        )
-                    ) {
-                        reasons.push(
-                            `Minimum 12th percentage required: ${criteria.minimumTwelfth}`
-                        );
-                    }
-                }
-
-                if (student.academicPathway === "DIPLOMA") {
-                    if (
-                        criteria.minimumDiplomaPercentage !== null &&
-                        (
-                            student.diplomaPercentage === null ||
-                            student.diplomaPercentage <
-                            criteria.minimumDiplomaPercentage
-                        )
-                    ) {
-                        reasons.push(
-                            `Minimum diploma percentage required: ${criteria.minimumDiplomaPercentage}`
-                        );
-                    }
-                }
-
-                if (student.activeBacklogs > criteria.maximumBacklogs) {
-                    reasons.push(
-                        `Maximum active backlogs allowed: ${criteria.maximumBacklogs}`
-                    );
-                }
-
-                const hasPreviousPlacement =
-                    student.selection !== null &&
-                    ["SELECTED", "OFFER_ACCEPTED"].includes(
-                        student.selection.status
-                    );
-
-                if (
-                    hasPreviousPlacement &&
-                    !criteria.allowPreviousPlacement
-                ) {
-                    reasons.push("Previous placement is not allowed");
-                }
-            }
-
-            // Empty branch/year lists mean no restriction.
-            if (
-                drive.eligibleBranches.length > 0 &&
-                !drive.eligibleBranches.some(
-                    (branch) => branch.departmentId === student.departmentId
-                )
-            ) {
-                reasons.push("Your department is not eligible");
-            }
-
-            if (
-                drive.eligibleYears.length > 0 &&
-                !drive.eligibleYears.some(
-                    (year) => year.graduationYear === student.graduationYear
-                )
-            ) {
-                reasons.push("Your graduation year is not eligible");
             }
 
             const participation = drive.participations[0] ?? null;
@@ -1410,8 +1366,17 @@ const getMyDrives = async (req, res) => {
                 hiringProcess: drive.hiringProcess,
 
                 eligibility: {
-                    isEligible: reasons.length === 0,
+                    isEligible: reasons.length === 0 || evaluation.isExceptionApproved,
                     reasons,
+                    failedCriteria: reasons,
+                    isExceptionApproved: evaluation.isExceptionApproved,
+                    exception: evaluation.isExceptionApproved
+                        ? {
+                            reasonCode: exception.reasonCode,
+                            reasonDetails: exception.reasonDetails,
+                            approvedAt: exception.approvedAt,
+                        }
+                        : null,
                 },
 
                 application: participation
