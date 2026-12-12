@@ -1,3 +1,4 @@
+
 const prisma = require("../prismaClient");
 const ValidationError = require("../utils/ValidationError");
 
@@ -144,6 +145,7 @@ const getOverviewAnalytics = async (academicYear) => {
     : {};
 
   const selectionWhere = {
+    isVoided: false,
     status: {
       in: PLACED_STATUSES,
     },
@@ -305,8 +307,9 @@ const getMonthlyAnalytics = async ({
     }),
   };
 
-  // Only successful placements are included.
+  // Only successful active placements are included.
   const selectionWhere = {
+    isVoided: false,
     selectedAt: {
       gte: startDate,
       lt: endDate,
@@ -477,7 +480,10 @@ const getDepartmentsAnalytics = async ({
         select: {
           id: true,
 
-          selection: {
+          selections: {
+            where: {
+              isVoided: false,
+            },
             select: {
               status: true,
               packageLPA: true,
@@ -493,8 +499,9 @@ const getDepartmentsAnalytics = async ({
 
     const placedStudents = department.students.filter(
       (student) =>
-        student.selection &&
-        PLACED_STATUSES.includes(student.selection.status)
+        student.selections.some((selection) =>
+          PLACED_STATUSES.includes(selection.status)
+        )
     );
 
     const placedCount = placedStudents.length;
@@ -511,7 +518,12 @@ const getDepartmentsAnalytics = async ({
 
     // Only successful placements contribute to package statistics.
     const packages = placedStudents
-      .map((student) => Number(student.selection.packageLPA))
+      .map((student) =>
+        student.selections.find((selection) =>
+          PLACED_STATUSES.includes(selection.status)
+        )
+      )
+      .map((selection) => Number(selection.packageLPA))
       .filter(
         (value) => Number.isFinite(value) && value > 0
       );
@@ -571,6 +583,7 @@ const getCompaniesAnalytics = async ({
   };
 
   const selectionWhere = {
+    isVoided: false,
     selectedAt: {
       gte: year.startDate,
       lt: year.endDate,
@@ -727,6 +740,7 @@ const getYearlyAnalytics = async ({
 
     const selections = await prisma.studentSelection.findMany({
       where: {
+        isVoided: false,
         status: {
           in: PLACED_STATUSES,
         },

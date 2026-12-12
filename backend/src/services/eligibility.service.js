@@ -142,11 +142,11 @@ const evaluateStudentEligibility = (
 
         // 7. Previous Placement / Single Offer Policy Check
         if (criteria.allowPreviousPlacement === false) {
-            const hasPreviousPlacement =
-                student.selection != null &&
-                ["SELECTED", "OFFER_ACCEPTED"].includes(
-                    student.selection.status
-                );
+            const hasPreviousPlacement = student.selections?.some(
+                selection =>
+                    !selection.isVoided &&
+                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+            ) ?? false;
 
             if (hasPreviousPlacement) {
                 reasons.push(
@@ -278,8 +278,15 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
                 },
             },
             department: { select: { id: true, name: true, code: true } },
-            selection: {
-                select: { id: true, driveId: true, status: true, packageLPA: true },
+            selections: {
+                where: { isVoided: false },
+                select: {
+                    id: true,
+                    driveId: true,
+                    status: true,
+                    packageLPA: true,
+                    isVoided: true,
+                },
             },
         },
         orderBy: [{ CGPA: "desc" }, { PRN: "asc" }],
@@ -337,7 +344,7 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
             twelfthPercentage: student.twelfthPercentage,
             diplomaPercentage: student.diplomaPercentage,
             activeBacklogs: student.activeBacklogs,
-            isPlaced: Boolean(student.selection),
+            isPlaced: Boolean(student.selections?.length),
             isEligible: evaluation.isEligible,
             reasons: evaluation.reasons,
             failedCriteria: evaluation.failedCriteria,
@@ -462,7 +469,13 @@ const checkStudentDriveEligibility = async (studentId, driveId) => {
         where: { id: Number(studentId) },
         include: {
             department: true,
-            selection: true,
+            selections: {
+                where: { isVoided: false },
+                select: {
+                    status: true,
+                    isVoided: true,
+                },
+            },
             user: {
                 select: {
                     isActive: true,

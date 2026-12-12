@@ -126,7 +126,11 @@ const approveDriveEligibilityException = async (req, res) => {
                 where: { id: studentId },
                 include: {
                     department: true,
-                    selection: true,
+                    selections: {
+                        where: {
+                            isVoided: false,
+                        },
+                    },
                     user: {
                         select: { isActive: true },
                     },

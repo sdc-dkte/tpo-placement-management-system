@@ -14,6 +14,7 @@ const getOverview = async (req, res, next) => {
 
             prisma.studentSelection.findMany({
                 where: {
+                    isVoided: false,
                     status: {
                         in: ["SELECTED", "OFFER_ACCEPTED"],
                     },
@@ -45,7 +46,10 @@ const getOverview = async (req, res, next) => {
                     students: {
                         select: {
                             id: true,
-                            selection: {
+                            selections: {
+                                where: {
+                                    isVoided: false,
+                                },
                                 select: {
                                     status: true,
                                     packageLPA: true,
@@ -74,14 +78,15 @@ const getOverview = async (req, res, next) => {
             const students = department.students;
             const departmentPlaced = students.filter(
                 (student) =>
-                    student.selection &&
-                    ["SELECTED", "OFFER_ACCEPTED"].includes(
-                        student.selection.status
+                    student.selections.some((selection) =>
+                        ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
                     )
             );
 
             const departmentPackages = departmentPlaced.map(
-                (student) => student.selection.packageLPA
+                (student) => student.selections.find(
+                    (selection) => ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+                ).packageLPA
             );
 
             return {
@@ -158,7 +163,10 @@ const getDepartmentOverview = async (req, res) => {
                 students: {
                     select: {
                         id: true,
-                        selection: {
+                        selections: {
+                            where: {
+                                isVoided: false,
+                            },
                             select: {
                                 status: true,
                                 packageLPA: true,
@@ -181,11 +189,9 @@ const getDepartmentOverview = async (req, res) => {
         // SELECTED and OFFER_ACCEPTED count as placed.
         // OFFER_DECLINED does not.
         const placedSelections = department.students
-            .map((student) => student.selection)
-            .filter(
-                (selection) =>
-                    selection &&
-                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+            .flatMap((student) => student.selections)
+            .filter((selection) =>
+                ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
             );
 
         const placedStudents = placedSelections.length;

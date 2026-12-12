@@ -365,28 +365,32 @@ const getStudents = async (req, res) => {
 
         // Filter students by placement status
         if (status === "PLACED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: {
                         in: ["SELECTED", "OFFER_ACCEPTED"],
                     },
                 },
             };
         } else if (status === "SELECTED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "SELECTED",
                 },
             };
         } else if (status === "OFFER_ACCEPTED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "OFFER_ACCEPTED",
                 },
             };
         } else if (status === "OFFER_DECLINED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "OFFER_DECLINED",
                 },
             };
@@ -395,13 +399,16 @@ const getStudents = async (req, res) => {
                 {
                     OR: [
                         {
-                            selection: {
-                                is: null,
+                            selections: {
+                                none: {
+                                    isVoided: false,
+                                },
                             },
                         },
                         {
-                            selection: {
-                                is: {
+                            selections: {
+                                some: {
+                                    isVoided: false,
                                     status: "OFFER_DECLINED",
                                 },
                             },
@@ -410,6 +417,7 @@ const getStudents = async (req, res) => {
                 },
             ];
         }
+
 
         // Search by PRN, name, or email
         if (search !== undefined) {
@@ -565,8 +573,9 @@ const getStudents = async (req, res) => {
             name: { user: { name: sortOrder } },
             PRN: { PRN: sortOrder },
             CGPA: { CGPA: sortOrder },
-            placementStatus: { selection: { status: sortOrder } },
         };
+
+        const isPlacementStatusSort = sortBy === "placementStatus";
 
         const orderBy = allowedSortFields[sortBy]
             ? [allowedSortFields[sortBy], { id: "asc" }]
@@ -604,7 +613,10 @@ const getStudents = async (req, res) => {
                         },
                     },
                     // Keep this only if selection is a single optional relation.
-                    selection: {
+                    selections: {
+                        where: {
+                            isVoided: false,
+                        },
                         select: {
                             status: true,
                             packageLPA: true,
@@ -623,8 +635,26 @@ const getStudents = async (req, res) => {
             }),
         ]);
 
+        if (isPlacementStatusSort) {
+            students.sort((a, b) => {
+                const aPlaced = a.selections.some((selection) =>
+                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+                );
+
+                const bPlaced = b.selections.some((selection) =>
+                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+                );
+
+                return sortOrder === "asc"
+                    ? Number(aPlaced) - Number(bPlaced)
+                    : Number(bPlaced) - Number(aPlaced);
+            });
+        }
+
         const data = students.map((student) => {
-            const { user, selection, ...details } = student;
+            const { user, selections, ...details } = student;
+
+            const selection = selections[0] || null;
 
             return {
                 ...details,
@@ -641,7 +671,6 @@ const getStudents = async (req, res) => {
                     : null,
             };
         });
-
         return res.status(200).json({
             success: true,
             data,
@@ -1062,8 +1091,10 @@ const getStudentById = async (req, res) => {
                         name: true,
                         code: true,
                     },
-                },
-                selection: {
+                }, selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         id: true,
                         driveId: true,
@@ -1091,7 +1122,8 @@ const getStudentById = async (req, res) => {
             });
         }
 
-        const { user, ...details } = student;
+        const { user, selections, ...details } = student;
+        const selection = selections[0] || null;
 
         return res.status(200).json({
             success: true,
@@ -1099,11 +1131,11 @@ const getStudentById = async (req, res) => {
                 ...details,
                 name: user.name,
                 email: user.email,
-                placementStatus: student.selection
-                    ? student.selection.status
+                placementStatus: selection
+                    ? selection.status
                     : "NOT_SELECTED",
-                companyName: student.selection?.drive?.company?.name || null,
-                packageLPA: student.selection?.packageLPA || null,
+                companyName: selection?.drive?.company?.name || null,
+                packageLPA: selection?.packageLPA ?? null,
             },
         });
     } catch (error) {
@@ -1117,6 +1149,8 @@ const getStudentById = async (req, res) => {
 };
 
 
+// GET /api/v1/students/me
+// STUDENT: View only their own profile.
 // GET /api/v1/students/me
 // STUDENT: View only their own profile.
 const getMyProfile = async (req, res) => {
@@ -1157,7 +1191,10 @@ const getMyProfile = async (req, res) => {
                         code: true,
                     },
                 },
-                selection: {
+                selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         id: true,
                         driveId: true,
@@ -1185,7 +1222,8 @@ const getMyProfile = async (req, res) => {
             });
         }
 
-        const { user, ...details } = student;
+        const { user, selections, ...details } = student;
+        const selection = selections[0] || null;
 
         return res.status(200).json({
             success: true,
@@ -1193,11 +1231,11 @@ const getMyProfile = async (req, res) => {
                 ...details,
                 name: user.name,
                 email: user.email,
-                placementStatus: student.selection
-                    ? student.selection.status
+                placementStatus: selection
+                    ? selection.status
                     : "NOT_SELECTED",
-                companyName: student.selection?.drive?.company?.name || null,
-                packageLPA: student.selection?.packageLPA || null,
+                companyName: selection?.drive?.company?.name || null,
+                packageLPA: selection?.packageLPA ?? null,
             },
         });
     } catch (error) {
@@ -1209,7 +1247,6 @@ const getMyProfile = async (req, res) => {
         });
     }
 };
-
 
 const getMyDrives = async (req, res) => {
     try {
@@ -1235,9 +1272,13 @@ const getMyDrives = async (req, res) => {
                 twelfthPercentage: true,
                 diplomaPercentage: true,
                 activeBacklogs: true,
-                selection: {
+                selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         status: true,
+                        isVoided: true,
                     },
                 },
                 user: {
@@ -1424,8 +1465,11 @@ const getMyPlacements = async (req, res) => {
             });
         }
 
-        const selection = await prisma.studentSelection.findUnique({
-            where: { studentId: student.id },
+        const selection = await prisma.studentSelection.findFirst({
+            where: {
+                studentId: student.id,
+                isVoided: false,
+            },
             include: {
                 drive: {
                     include: {
