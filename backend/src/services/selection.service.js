@@ -5,9 +5,12 @@ const failWith = (code, extra = {}) =>
     Object.assign(new Error(code), { code, ...extra });
 
 async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
-    // 1. Check whether the student already has an official selection.
-    const duplicate = await tx.studentSelection.findUnique({
-        where: { studentId },
+    // 1. Check whether the student already has an active official selection.
+    const duplicate = await tx.studentSelection.findFirst({
+        where: {
+            studentId,
+            isVoided: false,
+        },
         select: { id: true },
     });
 
@@ -19,7 +22,9 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
     const student = await tx.student.findUnique({
         where: { id: studentId },
         include: {
-            selection: true,
+            selections: {
+                where: { isVoided: false },
+            },
             user: { select: { isActive: true } },
         },
     });

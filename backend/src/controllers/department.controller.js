@@ -218,8 +218,13 @@ const getDepartmentStudents = async (req, res) => {
                     user: {
                         select: { name: true, email: true },
                     },
-                    selection: {
-                        select: { status: true },
+                    selections: {
+                        where: {
+                            isVoided: false,
+                        },
+                        select: {
+                            status: true,
+                        },
                     },
                 },
             }),
@@ -235,8 +240,8 @@ const getDepartmentStudents = async (req, res) => {
                 CGPA: student.CGPA,
                 activeBacklogs: student.activeBacklogs,
                 graduationYear: student.graduationYear,
-                placementStatus: student.selection
-                    ? student.selection.status
+                placementStatus: student.selections.length > 0
+                    ? student.selections[0].status
                     : "NOT_SELECTED",
             })),
             pagination: {

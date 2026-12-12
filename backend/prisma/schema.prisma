@@ -28,14 +28,15 @@ model User {
   mustChangePassword Boolean  @default(true)
   isActive           Boolean  @default(true)
 
-  studentProfile    Student?
-  academicImports   AcademicImportBatch[]
-  statusChanges     PlacementStatusHistory[]
-  emailCampaigns    EmailCampaign[]
-  uploadedDocuments StudentDocument[]        @relation("DocumentUploader")
-  approvedDriveExceptions DriveEligibilityException[] @relation("ExceptionApprovedBy")
-  revokedDriveExceptions DriveEligibilityException[] @relation("ExceptionRevokedBy")
-  driveExceptionHistory  DriveEligibilityExceptionHistory[] @relation("ExceptionHistoryActor")
+  studentProfile             Student?
+  academicImports            AcademicImportBatch[]
+  statusChanges              PlacementStatusHistory[]
+  emailCampaigns             EmailCampaign[]
+  uploadedDocuments          StudentDocument[]                   @relation("DocumentUploader")
+  approvedDriveExceptions    DriveEligibilityException[]         @relation("ExceptionApprovedBy")
+  revokedDriveExceptions     DriveEligibilityException[]         @relation("ExceptionRevokedBy")
+  driveExceptionHistory      DriveEligibilityExceptionHistory[]  @relation("ExceptionHistoryActor")
+  selectionCorrectionHistory StudentSelectionCorrectionHistory[] @relation("SelectionCorrectionActor")
 }
 
 model Department {
@@ -69,15 +70,15 @@ model Student {
 
   createdAt DateTime @default(now())
 
-  user                User                 @relation(fields: [userId], references: [id])
-  department          Department           @relation(fields: [departmentId], references: [id])
-  documents           StudentDocument[]
-  driveParticipations DriveParticipation[]
-  selection           StudentSelection?
-  emailRecipients     EmailRecipient[]
-  importRows          AcademicImportRow[]
-  driveEligibilityExceptions        DriveEligibilityException[]
-  driveEligibilityExceptionHistory  DriveEligibilityExceptionHistory[]
+  user                             User                               @relation(fields: [userId], references: [id])
+  department                       Department                         @relation(fields: [departmentId], references: [id])
+  documents                        StudentDocument[]
+  driveParticipations              DriveParticipation[]
+  selections                       StudentSelection[]
+  emailRecipients                  EmailRecipient[]
+  importRows                       AcademicImportRow[]
+  driveEligibilityExceptions       DriveEligibilityException[]
+  driveEligibilityExceptionHistory DriveEligibilityExceptionHistory[]
 }
 
 enum DocumentStorageProvider {
@@ -205,16 +206,16 @@ model PlacementDrive {
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
 
-  company             Company               @relation(fields: [companyId], references: [id])
-  jobRole             JobRole               @relation(fields: [jobRoleId], references: [id])
-  eligibilityCriteria EligibilityCriteria?
-  eligibleBranches    DriveEligibleBranch[]
-  eligibleYears       DriveEligibleYear[]
-  participations      DriveParticipation[]
-  selections          StudentSelection[]
-  emailCampaigns      EmailCampaign[]
-  eligibilityExceptions        DriveEligibilityException[]
-  eligibilityExceptionHistory  DriveEligibilityExceptionHistory[]
+  company                     Company                            @relation(fields: [companyId], references: [id])
+  jobRole                     JobRole                            @relation(fields: [jobRoleId], references: [id])
+  eligibilityCriteria         EligibilityCriteria?
+  eligibleBranches            DriveEligibleBranch[]
+  eligibleYears               DriveEligibleYear[]
+  participations              DriveParticipation[]
+  selections                  StudentSelection[]
+  emailCampaigns              EmailCampaign[]
+  eligibilityExceptions       DriveEligibilityException[]
+  eligibilityExceptionHistory DriveEligibilityExceptionHistory[]
 }
 
 model EligibilityCriteria {
@@ -294,17 +295,46 @@ enum SelectionStatus {
   OFFER_DECLINED
 }
 
+enum SelectionCorrectionAction {
+  UPDATE
+  VOID
+}
+
 model StudentSelection {
   id         Int             @id @default(autoincrement())
-  studentId  Int             @unique
+  studentId  Int
   driveId    Int
   status     SelectionStatus @default(SELECTED)
+  isVoided   Boolean         @default(false)
+  version    Int             @default(1)
   packageLPA Float
   selectedAt DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
 
-  student Student        @relation(fields: [studentId], references: [id])
-  drive   PlacementDrive @relation(fields: [driveId], references: [id])
+  student           Student                             @relation(fields: [studentId], references: [id])
+  drive             PlacementDrive                      @relation(fields: [driveId], references: [id])
+  correctionHistory StudentSelectionCorrectionHistory[]
+}
+
+model StudentSelectionCorrectionHistory {
+  id            Int                       @id @default(autoincrement())
+  selectionId   Int
+  action        SelectionCorrectionAction
+  reasonCode    String
+  reasonDetails String?
+
+  previousStatus     SelectionStatus?
+  newStatus          SelectionStatus?
+  previousPackageLPA Float?
+  newPackageLPA      Float?
+
+  performedByUserId Int
+  createdAt         DateTime @default(now())
+
+  selection   StudentSelection @relation(fields: [selectionId], references: [id])
+  performedBy User             @relation("SelectionCorrectionActor", fields: [performedByUserId], references: [id])
+
+  @@index([selectionId, createdAt])
 }
 
 enum EmailCampaignStatus {
@@ -369,48 +399,48 @@ enum DriveEligibilityExceptionAction {
 }
 
 model DriveEligibilityException {
-  id                 Int      @id @default(autoincrement())
-  studentId          Int
-  driveId            Int
-  isActive           Boolean  @default(true)
+  id        Int     @id @default(autoincrement())
+  studentId Int
+  driveId   Int
+  isActive  Boolean @default(true)
 
-  reasonCode         DriveEligibilityExceptionReason
-  reasonDetails      String?
+  reasonCode    DriveEligibilityExceptionReason
+  reasonDetails String?
 
-  approvedByUserId   Int
-  approvedAt         DateTime @default(now())
+  approvedByUserId Int
+  approvedAt       DateTime @default(now())
 
-  revokedByUserId    Int?
-  revokedAt          DateTime?
+  revokedByUserId Int?
+  revokedAt       DateTime?
 
-  student            Student  @relation(fields: [studentId], references: [id])
-  drive              PlacementDrive @relation(fields: [driveId], references: [id])
-  approvedBy         User     @relation("ExceptionApprovedBy", fields: [approvedByUserId], references: [id])
-  revokedBy          User?    @relation("ExceptionRevokedBy", fields: [revokedByUserId], references: [id])
+  student    Student        @relation(fields: [studentId], references: [id])
+  drive      PlacementDrive @relation(fields: [driveId], references: [id])
+  approvedBy User           @relation("ExceptionApprovedBy", fields: [approvedByUserId], references: [id])
+  revokedBy  User?          @relation("ExceptionRevokedBy", fields: [revokedByUserId], references: [id])
 
-  history            DriveEligibilityExceptionHistory[]
+  history DriveEligibilityExceptionHistory[]
 
   @@unique([studentId, driveId])
 }
 
 model DriveEligibilityExceptionHistory {
-  id                 Int      @id @default(autoincrement())
-  exceptionId        Int
-  studentId          Int
-  driveId            Int
+  id          Int @id @default(autoincrement())
+  exceptionId Int
+  studentId   Int
+  driveId     Int
 
-  action             DriveEligibilityExceptionAction
-  reasonCode         DriveEligibilityExceptionReason
-  reasonDetails      String?
-  affectedRules      Json?
+  action        DriveEligibilityExceptionAction
+  reasonCode    DriveEligibilityExceptionReason
+  reasonDetails String?
+  affectedRules Json?
 
-  performedByUserId  Int
-  createdAt          DateTime @default(now())
+  performedByUserId Int
+  createdAt         DateTime @default(now())
 
-  exception          DriveEligibilityException @relation(fields: [exceptionId], references: [id])
-  student            Student @relation(fields: [studentId], references: [id])
-  drive              PlacementDrive @relation(fields: [driveId], references: [id])
-  performedBy        User @relation("ExceptionHistoryActor", fields: [performedByUserId], references: [id])
+  exception   DriveEligibilityException @relation(fields: [exceptionId], references: [id])
+  student     Student                   @relation(fields: [studentId], references: [id])
+  drive       PlacementDrive            @relation(fields: [driveId], references: [id])
+  performedBy User                      @relation("ExceptionHistoryActor", fields: [performedByUserId], references: [id])
 
   @@index([exceptionId, createdAt])
   @@index([studentId, driveId])

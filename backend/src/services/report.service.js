@@ -1,3 +1,4 @@
+
 const prisma = require("../prismaClient");
 const ValidationError = require("../utils/ValidationError");
 
@@ -38,8 +39,9 @@ const buildStudentReportWhere = (filters) => {
           },
         },
         {
-          selection: {
-            is: {
+          selections: {
+            some: {
+              isVoided: false,
               drive: {
                 company: {
                   name: {
@@ -90,8 +92,9 @@ const buildStudentReportWhere = (filters) => {
   // 4. Company filter
   if (company) {
     where.AND.push({
-      selection: {
-        is: {
+      selections: {
+        some: {
+          isVoided: false,
           drive: {
             company: {
               name: {
@@ -115,8 +118,9 @@ const buildStudentReportWhere = (filters) => {
 
     if (status === "PLACED") {
       where.AND.push({
-        selection: {
-          is: {
+        selections: {
+          some: {
+            isVoided: false,
             status: {
               in: ["SELECTED", "OFFER_ACCEPTED"],
             },
@@ -126,10 +130,17 @@ const buildStudentReportWhere = (filters) => {
     } else {
       where.AND.push({
         OR: [
-          { selection: { is: null } },
           {
-            selection: {
-              is: {
+            selections: {
+              none: {
+                isVoided: false,
+              },
+            },
+          },
+          {
+            selections: {
+              some: {
+                isVoided: false,
                 status: "OFFER_DECLINED",
               },
             },
@@ -145,9 +156,11 @@ const buildStudentReportWhere = (filters) => {
 // Format student data
 const formatStudentReport = (students) => {
   return students.map((data) => {
-    const selection = data.selection;
+    const selection = data.selections[0] || null;
 
-    const isPlaced = selection?.status === "SELECTED" || selection?.status === "OFFER_ACCEPTED";
+    const isPlaced =
+      selection?.status === "SELECTED" ||
+      selection?.status === "OFFER_ACCEPTED";
 
     return {
       id: data.id,
@@ -175,7 +188,10 @@ const studentInclude = {
       name: true,
     },
   },
-  selection: {
+  selections: {
+    where: {
+      isVoided: false,
+    },
     include: {
       drive: {
         include: {
@@ -190,8 +206,7 @@ const studentInclude = {
   },
 };
 
-// Existing function: fetch all matching students (used by exports)
-// Fetch all matching students in batches (used by exports)
+// Fetch all matching students (used by exports)
 const getStudentReport = async (filters) => {
   const where = buildStudentReportWhere(filters);
 
@@ -227,7 +242,7 @@ const getStudentReport = async (filters) => {
   return allStudents;
 };
 
-// New function: fetch paginated students (used by dashboard)
+// Fetch paginated students (used by dashboard)
 const getPaginatedStudentReport = async (filters, page, limit) => {
   const where = buildStudentReportWhere(filters);
 
