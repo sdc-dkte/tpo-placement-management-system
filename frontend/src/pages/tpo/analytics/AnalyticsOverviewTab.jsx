@@ -152,7 +152,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
 
       try {
         const [
-          dashOverviewSettled,
           anOverviewSettled,
           allDeptsSettled,
           scopedDeptSettled,
@@ -160,7 +159,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           companiesSettled,
           yearlySettled,
         ] = await Promise.allSettled([
-          getDashboardOverviewApi(),
           getAnalyticsOverviewApi({ academicYear: ay }),
           getAnalyticsDepartmentsApi({ academicYear: ay }),
           deptId
@@ -192,7 +190,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
 
         // Check critical auth/permission errors across all responses
         const settledList = [
-          dashOverviewSettled,
           anOverviewSettled,
           allDeptsSettled,
           scopedDeptSettled,
@@ -232,13 +229,27 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           }
         };
 
-        // /dashboard/overview (fallback source)
-        if (dashOverviewSettled.status === "fulfilled") {
-          setDashboardOverview(dashOverviewSettled.value?.data || null);
-        } else {
-          setDashboardOverview(null);
-          await inspectError(dashOverviewSettled.reason);
-        }
+        const loadFallback = async (fetcher, onSuccess, onReset, errorFallbackMsg) => {
+          try {
+            const res = await fetcher();
+            if (requestId !== requestCounterRef.current) return { aborted: true };
+            onSuccess(res?.data || null);
+            return { aborted: false };
+          } catch (dashErr) {
+            if (requestId !== requestCounterRef.current) return { aborted: true };
+            const handled = await handleHttpError(dashErr);
+            if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") {
+              return { aborted: true };
+            }
+            if (handled === "SERVER_OR_OTHER" && !firstServerFailure) {
+              firstServerFailure = extractApiErrorMessage(dashErr, errorFallbackMsg);
+            }
+            if (requestId === requestCounterRef.current) {
+              onReset();
+            }
+            return { aborted: false };
+          }
+        };
 
         // /analytics/overview
         if (anOverviewSettled.status === "fulfilled") {
@@ -260,6 +271,25 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
           await inspectError(allDeptsSettled.reason, { allow404Fallback: true });
         }
 
+        // Lazy /dashboard/overview fallback only if /analytics/overview or /analytics/departments returned 404
+        const needsDashboardOverviewFallback =
+          (anOverviewSettled.status === "rejected" &&
+            anOverviewSettled.reason?.status === 404) ||
+          (allDeptsSettled.status === "rejected" &&
+            allDeptsSettled.reason?.status === 404);
+
+        if (needsDashboardOverviewFallback) {
+          const { aborted } = await loadFallback(
+            getDashboardOverviewApi,
+            setDashboardOverview,
+            () => setDashboardOverview(null),
+            "Failed to load institutional analytics data."
+          );
+          if (aborted) return;
+        } else {
+          setDashboardOverview(null);
+        }
+
         // /analytics/departments?departmentId=... (scoped KPI switch)
         if (deptId) {
           if (scopedDeptSettled.status === "fulfilled") {
@@ -273,24 +303,13 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             await inspectError(scopedDeptSettled.reason, { allow404Fallback: true });
 
             if (scopedDeptSettled.reason?.status === 404) {
-              try {
-                const dashDept = await getDashboardDepartmentOverviewApi(deptId);
-                if (requestId === requestCounterRef.current) {
-                  setDashboardDeptFallback(dashDept?.data || null);
-                }
-              } catch (dashErr) {
-                const handled = await handleHttpError(dashErr);
-                if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
-                if (handled === "SERVER_OR_OTHER" && !firstServerFailure) {
-                  firstServerFailure = extractApiErrorMessage(
-                    dashErr,
-                    "Failed to load department metrics."
-                  );
-                }
-                if (requestId === requestCounterRef.current) {
-                  setDashboardDeptFallback(null);
-                }
-              }
+              const { aborted } = await loadFallback(
+                () => getDashboardDepartmentOverviewApi(deptId),
+                setDashboardDeptFallback,
+                () => setDashboardDeptFallback(null),
+                "Failed to load department metrics."
+              );
+              if (aborted) return;
             } else {
               setDashboardDeptFallback(null);
             }

@@ -27,8 +27,11 @@ export default function MonthlyMomentumChart({
   const hasAnyValues = rows.some(
     (item) =>
       (item.studentsSelected || 0) > 0 ||
-      (item.offersAccepted || 0) > 0 ||
-      (item.totalDrives || 0) > 0
+      (item.offersAccepted || 0) > 0
+  );
+  const totalDrivesCount = rows.reduce(
+    (sum, item) => sum + (item.totalDrives || 0),
+    0
   );
 
   const maxMetric = Math.max(
@@ -91,7 +94,9 @@ export default function MonthlyMomentumChart({
             No monthly selection activity
           </p>
           <p className="text-[11px] text-gray-500 mt-0.5">
-            Zero selections or accepted offers recorded for the selected filters.
+            {totalDrivesCount > 0
+              ? `${totalDrivesCount} drive${totalDrivesCount === 1 ? "" : "s"} recorded, with zero selections or accepted offers for the selected filters.`
+              : "Zero selections or accepted offers recorded for the selected filters."}
           </p>
         </div>
       ) : (

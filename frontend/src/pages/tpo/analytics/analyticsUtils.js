@@ -1,19 +1,31 @@
+/**
+ * Format an academic year string from its starting calendar year (e.g. 2025 -> "2025-26").
+ */
+export function formatAcademicYear(startYear) {
+  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+}
+
+/**
+ * Compute the current academic starting year (July–June cycle, matching backend).
+ */
+export function getCurrentAcademicStartYear(date = new Date()) {
+  const year = date.getUTCFullYear();
+  return date.getUTCMonth() >= 6 ? year : year - 1;
+}
+
+const currentStartYear = getCurrentAcademicStartYear();
+
 export const DEFAULT_FILTERS = {
-  academicYear: "2025-26",
+  academicYear: formatAcademicYear(currentStartYear),
   departmentId: "",
   companyId: "",
-  fromYear: "2023-24",
-  toYear: "2025-26",
+  fromYear: formatAcademicYear(currentStartYear - 2),
+  toYear: formatAcademicYear(currentStartYear),
 };
 
-export const ACADEMIC_YEAR_OPTIONS = [
-  "2021-22",
-  "2022-23",
-  "2023-24",
-  "2024-25",
-  "2025-26",
-  "2026-27",
-];
+export const ACADEMIC_YEAR_OPTIONS = Array.from({ length: 6 }, (_, idx) =>
+  formatAcademicYear(currentStartYear - 4 + idx)
+);
 
 /**
  * Format CTC strictly in DKTE monetary format: ₹XX.XX LPA (no package tier labels).
