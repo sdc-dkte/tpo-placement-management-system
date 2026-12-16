@@ -1,9 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APPROVAL_REASONS, REVOCATION_REASONS, buildReasonPayload, buildCorrectionPayload } from "../src/utils/placementActions.js";
+import { APPROVAL_REASONS, REVOCATION_REASONS, buildReasonPayload, buildCorrectionPayload, requireCorrectionContract, requireExceptionContract } from "../src/utils/placementActions.js";
 
 const record = { version: 3, status: "OFFER_ACCEPTED", packageLPA: 12, isVoided: false };
 const fields = { action: "UPDATE", status: "OFFER_DECLINED", packageLPA: "12", reasonCode: "DATA_ENTRY_ERROR", reasonDetails: "old hidden text" };
+
+test("older API responses cannot enable unsupported exception or correction forms", () => {
+  assert.throws(() => requireExceptionContract({ isEligible: false, reasons: ["Low CGPA"] }), /exceptions are unavailable/);
+  assert.throws(() => requireExceptionContract({ isExceptionApproved: false }), /exceptions are unavailable/);
+  assert.throws(() => requireCorrectionContract({ status: "SELECTED", packageLPA: 10 }), /corrections are unavailable/);
+  assert.throws(() => requireCorrectionContract({ ...record, version: "3" }), /corrections are unavailable/);
+  assert.equal(requireCorrectionContract(record), record);
+  const eligibility = { isExceptionApproved: false, failedCriteria: ["Low CGPA"] };
+  assert.equal(requireExceptionContract(eligibility), eligibility);
+});
 
 test("exception actions require operation-specific reasons and details only for Other", () => {
   assert.deepEqual(buildReasonPayload("COLLEGE_APPROVED", "hidden details", APPROVAL_REASONS), { reasonCode: "COLLEGE_APPROVED" });

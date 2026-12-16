@@ -15,6 +15,8 @@ export default function ResolveEligibilityModal({ student, onClose, onSaved, onE
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     ref.current?.showModal();
+    ref.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (ref.current) ref.current.scrollTop = 0;
     let active = true;
     setError(null); setRecord(null); setVerified(false);
     Promise.all([getStudentByIdApi(student.studentId), getDepartmentsApi(), getStudentOfficialSelectionApi(student.PRN)]).then(([res, dept, selection]) => {
@@ -40,7 +42,7 @@ export default function ResolveEligibilityModal({ student, onClose, onSaved, onE
     finally { busyRef.current = false; setBusy(false); }
   };
   return <dialog onChangeCapture={markDirty} ref={ref} aria-labelledby="resolve-eligibility-title" onCancel={e => { e.preventDefault(); close(); }} className="console-dialog console-form m-auto bg-white border rounded p-6 w-[720px] max-w-[95vw] max-h-[90vh] overflow-y-auto">
-    <h2 id="resolve-eligibility-title" className="font-bold">Review eligibility: {student.name} ({student.PRN})</h2>
+    <h2 id="resolve-eligibility-title" tabIndex={-1} className="font-bold">Review eligibility: {student.name} ({student.PRN})</h2>
     <div className="p-3 bg-amber-50 text-sm mt-3"><p className="font-semibold">Current reasons</p><ul className="list-disc ml-5">{student.reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul></div>
     <p className="text-xs text-gray-600 mt-3">Correct verified data, such as cleared backlogs or updated marks, then eligibility is checked again automatically. Changes to student data apply across drives. Do not change genuine marks just to pass a cutoff.</p>
     {error && <div role="alert" className="bg-red-50 text-red-800 p-3 mt-3">{error}{!record && <button onClick={() => setRetry(n => n + 1)} className="underline ml-2">Retry</button>}</div>}

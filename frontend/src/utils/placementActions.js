@@ -13,6 +13,20 @@ export const CORRECTION_REASONS = [
   ["OTHER", "Other"],
 ];
 
+export function requireExceptionContract(record) {
+  if (typeof record?.isExceptionApproved !== "boolean" || !Array.isArray(record.failedCriteria)) {
+    throw new Error("Participation exceptions are unavailable. The placement service needs to be updated.");
+  }
+  return record;
+}
+
+export function requireCorrectionContract(record) {
+  if (!Number.isSafeInteger(record?.version) || record.version < 1 || typeof record.isVoided !== "boolean") {
+    throw new Error("Selection corrections are unavailable. The placement service needs to be updated.");
+  }
+  return record;
+}
+
 export function buildReasonPayload(reasonCode, reasonDetails, allowedReasons) {
   if (!allowedReasons.some(([code]) => code === reasonCode)) throw new Error("Choose a reason for this action.");
   if (reasonCode !== "OTHER") return { reasonCode };

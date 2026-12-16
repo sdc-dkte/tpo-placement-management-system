@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { correctSelectionApi, getSelectionApi } from "../../../api/drives";
-import { CORRECTION_REASONS, buildCorrectionPayload } from "../../../utils/placementActions";
+import { CORRECTION_REASONS, buildCorrectionPayload, requireCorrectionContract } from "../../../utils/placementActions";
 import { formatCTC } from "../../../utils/drives";
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
 
@@ -17,11 +17,13 @@ export default function SelectionCorrectionModal({ selection, onClose, onSaved }
   const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
   useEffect(() => {
     dialogRef.current?.showModal();
+    dialogRef.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (dialogRef.current) dialogRef.current.scrollTop = 0;
     let active = true;
     setRecord(null); setError(null); setConfirmed(false); resetDirty();
     getSelectionApi(selection.id).then(res => {
       if (!active) return;
-      setRecord(res.data); setNeedsReload(false);
+      setRecord(requireCorrectionContract(res.data)); setNeedsReload(false);
       setFields({ action: "UPDATE", status: res.data.status, packageLPA: String(res.data.packageLPA), reasonCode: "", reasonDetails: "" });
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
@@ -45,7 +47,7 @@ export default function SelectionCorrectionModal({ selection, onClose, onSaved }
     finally { busyRef.current = false; setBusy(false); }
   };
   return <dialog ref={dialogRef} aria-labelledby="correction-title" onCancel={event => { event.preventDefault(); requestClose(); }} className="console-dialog console-form m-auto bg-white border rounded p-6 w-[640px] max-w-[95vw] max-h-[90vh] overflow-y-auto">
-    <h2 id="correction-title" className="font-bold">Correct official selection</h2>
+    <h2 id="correction-title" tabIndex={-1} className="font-bold">Correct official selection</h2>
     {error && <p role="alert" className="p-3 mt-3 bg-red-50 text-red-800 text-sm">{error}</p>}
     {!record && !error && <p className="mt-3" role="status">Loading current selection…</p>}
     {record && <>

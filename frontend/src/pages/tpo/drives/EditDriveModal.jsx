@@ -20,6 +20,8 @@ export default function EditDriveModal({ drive, onClose, onSaved }) {
   const [reload, setReload] = useState(0);
   useEffect(() => {
     ref.current?.showModal();
+    ref.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (ref.current) ref.current.scrollTop = 0;
     let active = true;
     getDepartmentsApi().then(res => { if (active) { setDepartments(res.data); setError(null); } }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
@@ -50,7 +52,7 @@ export default function EditDriveModal({ drive, onClose, onSaved }) {
     finally { busyRef.current = false; setBusy(false); }
   };
   return <dialog onChangeCapture={markDirty} ref={ref} aria-labelledby="edit-drive-title" onCancel={e => { e.preventDefault(); close(); }} className="console-dialog console-form m-auto bg-white border rounded p-6 w-[760px] max-w-[95vw] max-h-[90vh] overflow-y-auto">
-    <h2 id="edit-drive-title" className="font-bold">Edit drive and eligibility</h2>
+    <h2 id="edit-drive-title" tabIndex={-1} className="font-bold">Edit drive and eligibility</h2>
     <p className="text-xs mt-2">Details and criteria are saved together. Eligibility is recalculated; existing official selections remain recorded.</p>
     {error && <p role="alert" className="bg-red-50 p-3 mt-3">{error}{!departments && <button onClick={() => setReload(n => n + 1)} className="underline ml-2">Retry departments</button>}</p>}
     <form onSubmit={save} className="space-y-4 mt-4 text-sm"><fieldset disabled={busy || !departments} className="space-y-4 disabled:opacity-60">

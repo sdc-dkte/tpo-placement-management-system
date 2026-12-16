@@ -55,6 +55,8 @@ These predate this update and were preserved while merging `main`:
 
 This frontend update adds no backend implementation or schema change and does not apply any of the merged migrations. Backend owners should confirm migration/deployment readiness for #44 and #45 before operational use.
 
+Browser verification on 17 December confirmed that the currently running local service still returns older responses without exception flags/failed criteria or selection versions/void state. The new dialogs now show these actions as unavailable until the current contracts are deployed. UI saving scenarios were verified with intercepted responses; real persistence remains unverified. See `PLACEMENT_DRIVE_WORKFLOW_REVIEW.md` for the exact checks and limits.
+
 ## 3. Email delivery and optional improvements
 
 Backend email campaign confirmation/sending/recipient tracking remains in open PR #36 and is not integrated as completed functionality. Current Gmail behavior prepares reviewed BCC batches from fresh eligible recipients, persists templates through existing APIs, and opens Gmail compose links. The user sends in Gmail; the portal cannot verify saving or sending.

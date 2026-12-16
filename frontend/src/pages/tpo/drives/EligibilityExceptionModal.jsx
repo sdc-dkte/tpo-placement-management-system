@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { approveDriveExceptionApi, getStudentDriveEligibilityApi, revokeDriveExceptionApi } from "../../../api/drives";
-import { APPROVAL_REASONS, REVOCATION_REASONS, buildReasonPayload } from "../../../utils/placementActions";
+import { APPROVAL_REASONS, REVOCATION_REASONS, buildReasonPayload, requireExceptionContract } from "../../../utils/placementActions";
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
 
 export default function EligibilityExceptionModal({ drive, student, onClose, onSaved }) {
@@ -16,10 +16,12 @@ export default function EligibilityExceptionModal({ drive, student, onClose, onS
   const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
   useEffect(() => {
     dialogRef.current?.showModal();
+    dialogRef.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (dialogRef.current) dialogRef.current.scrollTop = 0;
     let active = true;
     setCurrent(null); setError(null); setReasonCode(""); setReasonDetails(""); resetDirty();
     getStudentDriveEligibilityApi(drive.id, student.studentId).then(res => {
-      if (active) { setCurrent(res.data); setNeedsReload(false); }
+      if (active) { setCurrent(requireExceptionContract(res.data)); setNeedsReload(false); }
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [drive.id, student.studentId, retry, resetDirty]);
@@ -46,7 +48,7 @@ export default function EligibilityExceptionModal({ drive, student, onClose, onS
     finally { busyRef.current = false; setBusy(false); }
   };
   return <dialog ref={dialogRef} aria-labelledby="exception-title" onCancel={event => { event.preventDefault(); requestClose(); }} className="console-dialog console-form m-auto bg-white border rounded p-6 w-[600px] max-w-[95vw] max-h-[90vh] overflow-y-auto">
-    <h2 id="exception-title" className="font-bold">{revoking ? "Manage" : "Approve"} participation exception</h2>
+    <h2 id="exception-title" tabIndex={-1} className="font-bold">{revoking ? "Manage" : "Approve"} participation exception</h2>
     <p className="text-sm mt-2">{student.name} · {student.PRN} · {drive.title}</p>
     {error && <p role="alert" className="p-3 mt-3 bg-red-50 text-red-800 text-sm">{error}</p>}
     {!current && !error && <p className="mt-3" role="status">Loading current eligibility…</p>}

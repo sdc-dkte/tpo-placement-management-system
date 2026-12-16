@@ -32,8 +32,40 @@ No new backend implementation or database migration was added in this update. Th
 ## Validation
 
 - `npm run lint --prefix frontend`
-- `npm run test:drives --prefix frontend` — 20 tests covering pagination, partial eligibility failures, Gmail batching/validation, selection batching/recovery, advisory review, reason validation, correction payload/version checks, and real frontend API-client requests against mocked responses for the merged contracts.
+- `npm run test:drives --prefix frontend` — 21 tests covering pagination, partial eligibility failures, Gmail batching/validation, selection batching/recovery, advisory review, reason validation, correction payload/version checks, unsupported-backend guards, and real frontend API-client requests against mocked responses for the merged contracts.
 - `npm run build --prefix frontend` — production build; the analytics-inclusive bundle has Vite's existing size advisory.
 - `git diff --check`; targeted syntax check of the conflicted selection controller after merge.
 
-Browser verification and live writes against a migrated backend were not performed for this update. API-client tests simulate HTTP responses; they do not certify backend deployment or database migrations. Prior local browser/prototype notes and the old requirements PDF/screenshots are historical artifacts, not current deployment evidence.
+Browser verification is recorded below. Live writes against a migrated backend remain unverified. API-client tests simulate HTTP responses; they do not certify backend deployment or database migrations. Prior local browser/prototype notes and the old requirements PDF/screenshots are historical artifacts, not current deployment evidence.
+
+## Browser verification — 17 December 2026
+
+Verified the actual Vite frontend in the shared browser at desktop sizes and 390×844. Used the existing local backend for authentication and read requests. Its process was started on 9 December and returns the older contracts: individual eligibility omits `isExceptionApproved`/`failedCriteria`, and selection detail omits `version`/`isVoided`. This prevents verification of the merged exception/correction write APIs against the running service.
+
+### Live reads and UI checks
+
+- Drive list loaded all five local drives. Upcoming filtering and a no-match search changed only the table; ongoing/upcoming/placed KPI totals stayed unchanged.
+- Detail pages loaded eligible/ineligible candidates and official selections. A cancelled drive exposed only its terminal status and disabled recording selections.
+- Creation loaded active companies and company-specific job roles. Changing companies updated the role and suggested title.
+- Bulk PRN review normalized case, removed a duplicate, identified an existing selection and invalid PRN, and kept confirmation disabled until acknowledged.
+- Gmail preparation produced a reviewed compose link with ten BCC recipients and one To address, rendered placeholders, and no unresolved tokens. Before acknowledgment the link had no usable `href`. Refreshing the roster invalidated it. Gmail was not opened and no email was sent.
+- The student noticeboard loaded two active drives and three historical drives, including cancellation. Historical cards did not show current eligibility.
+- At 390×844, the list, details, creation/edit dialogs and student noticeboard stayed within the viewport; wide tables/tabs scrolled inside their containers.
+
+### Intercepted response scenarios
+
+All seven drive/selection/exception write attempts in this run were intercepted inside the test tab and never reached the backend. These checks validate frontend behavior, not database persistence:
+
+- Corrected CTC submitted the loaded version and only the changed amount; success refreshed the displayed amount.
+- A delayed correction disabled inputs/close controls and resisted Escape. A stale-version response retained an error and disabled resubmission until reload; reload fetched the newer version. Voiding sent no edit fields and removed the fixture record from the active roster.
+- `OTHER` required explanation text. Predefined correction/exception reasons omitted `reasonDetails`.
+- Exception approval moved the candidate to the effective eligible view with an exception badge and underlying failed rules. Revocation offered only revocation reasons and returned the candidate to the ineligible view.
+- Rejected creation/edit saves retained entered values and showed the error. Cancelling the discard prompt retained an edited title; confirming closed the form.
+- A student eligibility fixture displayed the exception badge/waived checks. A second card's failure left the healthy card visible; retry recovered the failed card.
+
+### Issues found and fixed
+
+1. Older backend responses enabled incomplete forms (including an empty selection version). The dialogs now require the merged contract fields and show a clear unavailable-service message with reload, without editable controls. Rechecked both guards against the live older backend; added regression coverage.
+2. The mobile edit dialog initially focused its bottom Cancel button while fields loaded, opening scrolled past the heading. Async placement-drive dialogs now focus their heading and start at scroll position zero. Rechecked the mobile edit and eligibility headings.
+
+The observed browser scenarios produced no uncaught page errors. Interceptors were removed, the TPO session restored, and the verification tab closed. Backend source, migrations, and official placement/drive records were not changed. Backend deployment and real exception/correction persistence remain backend-owned prerequisites for a complete integration test.
