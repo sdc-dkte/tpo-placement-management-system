@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
-import { Users, Award, Search, Lock, ClipboardPaste } from "lucide-react";
+import { Users, Award, Lock, ClipboardPaste } from "lucide-react";
+import { ConsoleButton, ConsoleFilterTabs, ConsoleSearch } from "../../../components/console/ConsoleUI";
 import { formatCTC, getDeptLabel } from "../../../utils/drives";
 
 const SELECTION_BADGE = {
@@ -25,13 +26,18 @@ export default function CandidateRosterTable({
   cohortLabel,
   isLoading = false,
   onOpenBulkPrnModal,
+  onOfferStatus,
+  updatingSelection,
+  canRecord,
+  onResolveEligibility,
+  onRefresh,
 }) {
   const [activeSubTab, setActiveSubTab] = useState("eligible");
   const [searchFilter, setSearchFilter] = useState("");
 
   const filteredEligible = useMemo(
-    () => filterByQuery(eligibleStudents, searchFilter),
-    [eligibleStudents, searchFilter]
+    () => filterByQuery(eligibleStudents.filter(s => activeSubTab === "ineligible" ? !s.isEligible : s.isEligible), searchFilter),
+    [eligibleStudents, searchFilter, activeSubTab]
   );
 
   const filteredPlaced = useMemo(
@@ -40,53 +46,29 @@ export default function CandidateRosterTable({
   );
 
   const tabs = [
-    { key: "eligible", label: `All Eligible Candidates (${eligibleStudents.length})`, icon: <Users className="w-4 h-4" /> },
-    { key: "placed", label: `Selected / Placed (${placedStudents.length})`, icon: <Award className="w-4 h-4 text-emerald-600" /> },
+    { key: "eligible", label: "Eligible", count: eligibleStudents.filter(s => s.isEligible).length, icon: <Users className="w-4 h-4" /> },
+    { key: "ineligible", label: "Ineligible", count: eligibleStudents.filter(s => !s.isEligible).length, icon: <Users className="w-4 h-4" /> },
+    { key: "placed", label: "Official selections", count: placedStudents.length, icon: <Award className="w-4 h-4 text-emerald-600" /> },
   ];
 
   return (
-    <section className="bg-white border border-[#E5E7EB] rounded shadow-xs p-5 space-y-4">
-      <div className="flex items-center justify-between border-b border-[#E5E7EB]">
-        <div className="flex items-center gap-6 text-xs">
-          {tabs.map(({ key, label, icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveSubTab(key)}
-              className={`pb-3 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeSubTab === key
-                  ? "border-b-2 border-[#FECC00] text-[#111827] font-bold"
-                  : "text-gray-500 hover:text-[#111827]"
-              }`}
-            >
-              {icon}
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-
-        {cohortLabel && <span className="text-xs text-gray-500 font-mono">{cohortLabel}</span>}
-      </div>
+    <section className="console-section p-4 space-y-4">
+      <ConsoleFilterTabs label="Candidate roster views" items={tabs} value={activeSubTab} onChange={setActiveSubTab} />
+      {cohortLabel && <p className="text-xs text-gray-500">{cohortLabel}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="relative w-72">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Filter by PRN, Name, or Department..."
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-[#E5E7EB] rounded text-xs focus:outline-none focus:border-[#111827]"
-          />
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <ConsoleSearch label="Search drive candidates" value={searchFilter} onChange={setSearchFilter} placeholder="Search name, PRN or department…" />
+          <ConsoleButton onClick={onRefresh} disabled={isLoading}>Refresh roster</ConsoleButton>
         </div>
-        <span className="text-xs text-gray-500 font-mono">
-          Showing {activeSubTab === "eligible" ? filteredEligible.length : filteredPlaced.length} records
+        <span className="text-xs text-gray-500 tabular-nums">
+          Showing {activeSubTab !== "placed" ? filteredEligible.length : filteredPlaced.length} records
         </span>
       </div>
 
-      {activeSubTab === "eligible" ? (
-        <div className="overflow-x-auto border border-[#E5E7EB] rounded">
-          <table className="w-full text-left border-collapse text-xs">
+      {activeSubTab !== "placed" ? (
+        <div className="console-table-wrap">
+          <table className="console-table">
             <thead>
               <tr className="bg-slate-50 text-gray-600 font-semibold border-b border-[#E5E7EB]">
                 <th className="py-2.5 px-3">PRN NUMBER</th>
@@ -107,7 +89,7 @@ export default function CandidateRosterTable({
               ) : filteredEligible.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-8 text-center text-gray-500">
-                    No eligible candidates match the current filter.
+                    No candidates match this tab and search.
                   </td>
                 </tr>
               ) : (
@@ -136,9 +118,11 @@ export default function CandidateRosterTable({
                         {tenth} / {twelfth}
                       </td>
                       <td className="py-3 px-3 text-center font-mono text-[11px] font-semibold">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-gray-800 border border-gray-200">
-                          ELIGIBLE
+                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold font-sans border ${student.isEligible ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-amber-50 text-amber-900 border-amber-200"}`}>
+                          {student.isEligible ? "Eligible" : "Ineligible"}
                         </span>
+
+                        {!student.isEligible && <><ul className="text-left font-sans font-normal mt-2">{student.reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul><button onClick={() => onResolveEligibility(student)} disabled={isLoading} className="underline mt-2 text-xs font-sans">Review eligibility</button></>}
                       </td>
                     </tr>
                   );
@@ -153,7 +137,7 @@ export default function CandidateRosterTable({
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-amber-800 shrink-0" />
               <span>
-                <strong>DKTE Clause 4.2 Lockdown:</strong> Placed students are automatically locked from subsequent campus drives.
+                <strong>Single-offer policy:</strong> An official selection remains on record even if declined. Eligibility exceptions and record corrections require backend-team support.
               </span>
             </div>
             <span className="font-mono text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
@@ -161,8 +145,8 @@ export default function CandidateRosterTable({
             </span>
           </div>
 
-          <div className="overflow-x-auto border border-[#E5E7EB] rounded">
-            <table className="w-full text-left border-collapse text-xs">
+          <div className="console-table-wrap">
+            <table className="console-table">
               <thead>
                 <tr className="bg-slate-50 text-gray-600 font-semibold border-b border-[#E5E7EB]">
                   <th className="py-2.5 px-3">PRN NUMBER</th>
@@ -170,22 +154,23 @@ export default function CandidateRosterTable({
                   <th className="py-2.5 px-3">DEPARTMENT</th>
                   <th className="py-2.5 px-3 text-right">CONFIRMED CTC</th>
                   <th className="py-2.5 px-3">SELECTION STATUS</th>
-                  <th className="py-2.5 px-3 text-center">LOCKDOWN</th>
+                  <th className="py-2.5 px-3 text-center">POLICY / ACTIONS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
-                {filteredPlaced.length === 0 ? (
+                {isLoading ? <tr><td colSpan="6" className="py-8 text-center">Refreshing official selections…</td></tr> : filteredPlaced.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="py-10 text-center text-gray-500">
-                      No selections recorded yet for this recruitment drive.
+                      {placedStudents.length ? "No selections match your search." : "No selections recorded yet for this recruitment drive."}
                       <div className="mt-3">
                         <button
                           type="button"
                           onClick={onOpenBulkPrnModal}
+                          disabled={!canRecord}
                           className="text-xs font-bold text-[#111827] bg-[#FECC00] hover:bg-[#E5B800] px-3.5 py-1.5 rounded cursor-pointer shadow-xs inline-flex items-center gap-1.5"
                         >
                           <ClipboardPaste className="w-3.5 h-3.5" />
-                          <span>Paste Selected PRNs</span>
+                          <span>Record recruiter selections</span>
                         </button>
                       </div>
                     </td>
@@ -210,14 +195,17 @@ export default function CandidateRosterTable({
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeClass}`}
                           >
-                            {status}
+                            {status.replaceAll("_", " ")}
+
                           </span>
+                          {status === "SELECTED" && <select aria-label={`Offer status for ${prn}`} value="" disabled={Boolean(updatingSelection)} onChange={e => onOfferStatus(student, e.target.value)} className="block border rounded p-1 mt-2"><option value="" disabled>Update offer…</option><option value="OFFER_ACCEPTED">Offer accepted</option><option value="OFFER_DECLINED">Offer declined</option></select>}
                         </td>
                         <td className="py-3 px-3 text-center font-mono">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded">
                             <Lock className="w-3 h-3 text-amber-800" />
-                            CLAUSE 4.2 LOCKED
+                            OFFICIAL SELECTION RETAINED
                           </span>
+
                         </td>
                       </tr>
                     );

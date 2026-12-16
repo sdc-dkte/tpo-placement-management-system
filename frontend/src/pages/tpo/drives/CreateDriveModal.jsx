@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { X, Plus, Building2, GraduationCap, AlertCircle, Loader2 } from "lucide-react";
 import {
   getCompaniesForSelectApi,
@@ -15,6 +16,8 @@ const GRADUATION_YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1, CURR
 
 export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const dialogRef = useRef(null);
+  const busyRef = useRef(false);
+  const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
   const companiesRef = useRef([]);
   const titleTouchedRef = useRef(false);
 
@@ -34,7 +37,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const [minTenth, setMinTenth] = useState("60.00");
   const [minTwelfthOrDip, setMinTwelfthOrDip] = useState("65.00");
   const [selectedDeptIds, setSelectedDeptIds] = useState([]);
-  const [graduationYear, setGraduationYear] = useState(CURRENT_YEAR);
+  const [graduationYears, setGraduationYears] = useState([CURRENT_YEAR]);
 
   const [isAddingCompany, setIsAddingCompany] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
@@ -43,8 +46,13 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
+  const [setupFailed, setSetupFailed] = useState(false);
+  const [setupRetry, setSetupRetry] = useState(0);
+  const [rolesFailed, setRolesFailed] = useState(false);
+  const [rolesRetry, setRolesRetry] = useState(0);
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
+    resetDirty();
     setSelectedCompanyId("");
     setSelectedJobRoleId("");
     setJobRoles([]);
@@ -58,13 +66,15 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
     setMinTenth("60.00");
     setMinTwelfthOrDip("65.00");
     setSelectedDeptIds([]);
-    setGraduationYear(CURRENT_YEAR);
+    setGraduationYears([CURRENT_YEAR]);
     setIsAddingCompany(false);
     setNewCompanyName("");
     setIsAddingRole(false);
     setNewRoleTitle("");
     setFormError(null);
-  };
+    setSetupFailed(false);
+    setRolesFailed(false);
+  }, [resetDirty]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -75,15 +85,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       if (dialog.open) dialog.close();
       resetForm();
     }
-  }, [isOpen]);
+  }, [isOpen, resetForm]);
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
+    setSetupFailed(false);
 
     Promise.all([
-      getCompaniesForSelectApi().catch(() => ({ data: [] })),
-      getDepartmentsApi().catch(() => ({ data: [] })),
+      getCompaniesForSelectApi(),
+      getDepartmentsApi(),
     ]).then(([compRes, deptRes]) => {
       if (!active) return;
       const comps = compRes?.data || [];
@@ -93,21 +104,29 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       setDepartments(depts);
       setSelectedDeptIds(depts.map((d) => d.id));
       if (comps.length > 0) setSelectedCompanyId(String(comps[0].id));
+      setFormError(null);
+    }).catch(err => {
+      if (active) {
+        setSetupFailed(true);
+        setFormError(`Could not load companies/departments: ${err.message}.`);
+      }
     });
 
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, setupRetry]);
 
   useEffect(() => {
     if (!selectedCompanyId) {
       setJobRoles([]);
       setSelectedJobRoleId("");
+      setRolesFailed(false);
       return;
     }
 
     let active = true;
+    setRolesFailed(false);
     getCompanyJobRolesForSelectApi(selectedCompanyId)
       .then((res) => {
         if (!active) return;
@@ -124,13 +143,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
         }
       })
       .catch((err) => {
-        if (active) setFormError(err.message || "Failed to load job roles.");
+        if (active) {
+          setRolesFailed(true);
+          setFormError(err.message || "Failed to load job roles.");
+        }
       });
 
     return () => {
       active = false;
     };
-  }, [selectedCompanyId]);
+  }, [selectedCompanyId, rolesRetry]);
 
   const handleQuickAddCompany = async () => {
     if (!newCompanyName.trim()) return;
@@ -181,6 +203,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (busyRef.current) return;
     setFormError(null);
 
     if (isAddingCompany) {
@@ -216,11 +239,13 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       setFormError("Please enter a valid Annual CTC (in ₹ LPA).");
       return;
     }
+    if (!graduationYears.length) { setFormError("Select at least one graduation year."); return; }
     if (selectedDeptIds.length === 0) {
       setFormError("Please select at least one eligible department.");
       return;
     }
 
+    busyRef.current = true;
     setIsSubmitting(true);
     try {
       const twelfthOrDip = minTwelfthOrDip !== "" ? parseFloat(minTwelfthOrDip) : null;
@@ -240,7 +265,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
           minimumDiplomaPercentage: twelfthOrDip,
           allowPreviousPlacement: false,
           departmentIds: selectedDeptIds,
-          graduationYears: [Number(graduationYear)],
+          graduationYears,
         },
       });
       onDriveCreated?.(result.data);
@@ -248,6 +273,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
     } catch (err) {
       setFormError(err.message || "Failed to create placement drive.");
     } finally {
+      busyRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -264,12 +290,13 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   return (
     <dialog
       ref={dialogRef}
+      onChangeCapture={markDirty}
       aria-labelledby="create-drive-title"
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        requestClose();
       }}
-      className="p-0 rounded border border-[#CBD5E1] shadow-2xl w-[860px] max-w-[95vw] bg-white text-[#111827] m-auto"
+      className="console-dialog console-form p-0 rounded border border-[#CBD5E1] shadow-2xl w-[860px] max-w-[95vw] bg-white text-[#111827] m-auto"
     >
       <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-white rounded-t">
         <div className="flex items-center gap-3">
@@ -278,7 +305,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
           </div>
           <div>
             <h2 id="create-drive-title" className="font-bold text-sm text-[#111827]">
-              Create Campus Recruitment Drive
+              Create placement drive
             </h2>
             <p className="text-[11px] text-gray-500 mt-0.5">
               Job requisition, monetary CTC, and academic eligibility cutoffs
@@ -287,7 +314,8 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
         </div>
         <button
           type="button"
-          onClick={onClose}
+          disabled={isSubmitting}
+          onClick={requestClose}
           className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-[#111827] rounded hover:bg-slate-100 cursor-pointer"
           title="Close dialog"
         >
@@ -296,13 +324,27 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       </div>
 
       {formError && (
-        <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
+        <div role="alert" className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
           <span>{formError}</span>
+          {(setupFailed || rolesFailed) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                if (setupFailed) setSetupRetry((n) => n + 1);
+                if (rolesFailed) setRolesRetry((n) => n + 1);
+              }}
+              className="ml-auto underline font-semibold shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto text-xs bg-slate-50/40">
+      <form onSubmit={handleSubmit} className="p-6 max-h-[75vh] overflow-y-auto text-xs bg-slate-50/40">
+        <fieldset disabled={isSubmitting} className="space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-white border border-[#E5E7EB] rounded p-4 space-y-3.5 shadow-xs">
             <div className="flex items-center gap-2 border-b border-[#E5E7EB] pb-2 font-bold text-[#111827] uppercase tracking-wider text-[11px]">
@@ -312,7 +354,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-gray-700 font-semibold">Company *</label>
+                <label className="text-gray-700 font-semibold" htmlFor="create-company">Company *</label>
                 <button
                   type="button"
                   onClick={() => setIsAddingCompany((v) => !v)}
@@ -326,7 +368,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                   <input
                     type="text"
                     placeholder="e.g. NVIDIA Graphics India"
-                    value={newCompanyName}
+                    id="create-company" value={newCompanyName}
                     onChange={(e) => setNewCompanyName(e.target.value)}
                     className="flex-1 text-xs px-3 py-1.5 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none"
                   />
@@ -340,7 +382,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                 </div>
               ) : (
                 <select
-                  value={selectedCompanyId}
+                  id="create-company" value={selectedCompanyId}
                   onChange={(e) => setSelectedCompanyId(e.target.value)}
                   required
                   className="w-full text-xs px-3 py-2 bg-white border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none"
@@ -357,7 +399,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-gray-700 font-semibold">Job Role *</label>
+                <label className="text-gray-700 font-semibold" htmlFor="create-role">Job Role *</label>
                 {selectedCompanyId && !isAddingCompany && (
                   <button
                     type="button"
@@ -373,7 +415,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                   <input
                     type="text"
                     placeholder="e.g. Software Engineer"
-                    value={newRoleTitle}
+                    id="create-role" value={newRoleTitle}
                     onChange={(e) => setNewRoleTitle(e.target.value)}
                     className="flex-1 text-xs px-3 py-1.5 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none"
                   />
@@ -387,7 +429,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                 </div>
               ) : (
                 <select
-                  value={selectedJobRoleId}
+                  id="create-role" value={selectedJobRoleId}
                   onChange={(e) => {
                     setSelectedJobRoleId(e.target.value);
                     if (!titleTouchedRef.current) {
@@ -416,10 +458,10 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             </div>
 
             <div>
-              <label className="block text-gray-700 font-semibold mb-1">Drive Title *</label>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-driveTitle">Drive Title *</label>
               <input
                 type="text"
-                value={driveTitle}
+                id="create-driveTitle" value={driveTitle}
                 onChange={(e) => {
                   titleTouchedRef.current = true;
                   setDriveTitle(e.target.value);
@@ -431,14 +473,14 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             </div>
 
             <div>
-              <label className="block text-gray-700 font-semibold mb-1">Annual CTC (₹ LPA) *</label>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-packageLPA">Annual CTC (₹ LPA) *</label>
               <div className="relative">
                 <span className="absolute left-3 top-2 text-gray-500 font-mono font-bold">₹</span>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
-                  value={packageLPA}
+                  id="create-packageLPA" value={packageLPA}
                   onChange={(e) => setPackageLPA(e.target.value)}
                   required
                   placeholder="18.00"
@@ -449,20 +491,20 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             </div>
 
             <div>
-              <label className="block text-gray-700 font-semibold mb-1">Drive Date &amp; Time</label>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-driveDate">Drive Date &amp; Time</label>
               <input
                 type="datetime-local"
-                value={driveDate}
+                id="create-driveDate" value={driveDate}
                 onChange={(e) => setDriveDate(e.target.value)}
                 className="w-full text-xs px-3 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-gray-700 font-semibold mb-1">Venue *</label>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-venue">Venue *</label>
               <input
                 type="text"
-                value={venue}
+                id="create-venue" value={venue}
                 onChange={(e) => setVenue(e.target.value)}
                 required
                 className="w-full text-xs px-3 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none"
@@ -479,13 +521,13 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             <div className="grid grid-cols-2 gap-3">
               {criteriaFields.map((f) => (
                 <div key={f.label}>
-                  <label className="block text-gray-700 font-semibold mb-1">{f.label}</label>
+                  <label htmlFor={`create-${f.label}`} className="block text-gray-700 font-semibold mb-1">{f.label}</label>
                   <input
                     type="number"
                     step={f.step}
                     min="0"
                     max={f.max}
-                    value={f.value}
+                    id={`create-${f.label}`} value={f.value}
                     onChange={(e) => f.onChange(e.target.value)}
                     required={f.required}
                     className="w-full text-xs font-mono font-bold px-3 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none tabular-nums"
@@ -495,23 +537,13 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             </div>
 
             <div>
-              <label className="block text-gray-700 font-semibold mb-1">Graduation Year</label>
-              <select
-                value={graduationYear}
-                onChange={(e) => setGraduationYear(Number(e.target.value))}
-                className="w-full text-xs px-3 py-2 bg-white border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none font-mono"
-              >
-                {GRADUATION_YEARS.map((yr) => (
-                  <option key={yr} value={yr}>
-                    Batch of {yr}
-                  </option>
-                ))}
-              </select>
+              <p className="block text-gray-700 font-semibold mb-1">Graduation Year</p>
+              <div className="flex flex-wrap gap-3">{GRADUATION_YEARS.map(year => <label key={year} className="flex gap-1"><input type="checkbox" checked={graduationYears.includes(year)} onChange={e => setGraduationYears(prev => e.target.checked ? [...prev, year] : prev.filter(y => y !== year))} />{year}</label>)}</div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-gray-700 font-semibold">Eligible Departments *</label>
+                <p className="text-gray-700 font-semibold">Eligible Departments *</p>
                 <div className="flex items-center gap-2 text-[10px]">
                   <button
                     type="button"
@@ -531,7 +563,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                   </span>
                 </div>
               </div>
-              <div className="p-2.5 bg-slate-50 border border-[#E5E7EB] rounded max-h-36 overflow-y-auto space-y-1.5 custom-scrollbar">
+              <div className="p-2.5 bg-slate-50 border border-[#E5E7EB] rounded space-y-1.5 custom-scrollbar">
                 {departments.map((dept) => (
                   <label
                     key={dept.id}
@@ -559,15 +591,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
         <div className="pt-3 border-t border-[#E5E7EB] flex items-center justify-between">
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2 border border-[#E5E7EB] rounded text-xs font-semibold text-gray-600 hover:bg-slate-50 cursor-pointer"
+            disabled={isSubmitting}
+          onClick={requestClose}
+            className="console-button console-button-secondary"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-5 py-2.5 bg-[#FECC00] hover:bg-[#E5B800] text-[#111827] font-bold text-xs rounded flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+            className="console-button console-button-primary"
           >
             {isSubmitting ? (
               <>
@@ -575,10 +608,11 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                 <span>Creating Drive...</span>
               </>
             ) : (
-              <span>Create Drive</span>
+              <span>Create drive</span>
             )}
           </button>
         </div>
+        </fieldset>
       </form>
     </dialog>
   );

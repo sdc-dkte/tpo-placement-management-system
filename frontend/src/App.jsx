@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import LoginPage from './pages/auth/LoginPage';
@@ -25,9 +25,8 @@ function RootRedirect() {
   return <Navigate to="/students" replace />;
 }
 
-export default function App() {
+function AppRoutes() {
   return (
-    <BrowserRouter>
       <AuthProvider>
         <Routes>
           {/* Public Authentication Route */}
@@ -73,6 +72,11 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
-    </BrowserRouter>
   );
+}
+
+const router = createBrowserRouter([{ path: "*", element: <AppRoutes /> }]);
+
+export default function App() {
+  return <RouterProvider router={router} />;
 }

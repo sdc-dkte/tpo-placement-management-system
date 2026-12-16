@@ -2,15 +2,11 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
-  Search,
   ChevronRight,
   Loader2,
   AlertCircle,
-  Zap,
-  Calendar,
-  Award,
 } from "lucide-react";
-import { getDrivesApi } from "../../api/drives";
+import { getAllDrivesApi } from "../../api/drives";
 import { getDashboardOverviewApi } from "../../api/students";
 import {
   DRIVE_STATUS_META,
@@ -18,6 +14,8 @@ import {
   formatDriveDate,
   getInitials,
 } from "../../utils/drives";
+import { ConsolePageHeader, ConsoleButton, ConsoleMetrics, ConsoleFilterTabs, ConsoleSearch } from "../../components/console/ConsoleUI";
+import Pagination from "./student-directory/Pagination";
 import CreateDriveModal from "./drives/CreateDriveModal";
 
 const STATUS_TABS = [
@@ -41,6 +39,8 @@ export default function TpoDrivesPage() {
   const [error, setError] = useState(null);
 
   const [activeTab, setActiveTab] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
   const [searchQuery, setSearchQuery] = useState("");
   const [ctcRange, setCtcRange] = useState("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -50,7 +50,7 @@ export default function TpoDrivesPage() {
     setError(null);
     try {
       const [drivesRes, overviewRes] = await Promise.all([
-        getDrivesApi({ limit: 100, sortBy: "createdAt", sortOrder: "desc" }),
+        getAllDrivesApi({ sortBy: "createdAt", sortOrder: "desc" }),
         getDashboardOverviewApi().catch(() => null),
       ]);
 
@@ -106,6 +106,10 @@ export default function TpoDrivesPage() {
     });
   }, [drives, activeTab, searchQuery, ctcRange]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredDrives.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const visibleDrives = filteredDrives.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   const upcomingCompanies = useMemo(
     () =>
       drives
@@ -116,114 +120,36 @@ export default function TpoDrivesPage() {
     [drives]
   );
 
-  const kpiCards = [
-    {
-      label: "Active Drives Now",
-      value: overviewStats.activeDrives,
-      sub: "Currently conducting campus drives",
-      icon: <Zap className="w-4 h-4" />,
-      iconBox: "bg-[#FECC00]/20 text-[#B45309]",
-      valueClass: "text-[#111827]",
-    },
-    {
-      label: "Upcoming Campus Visits",
-      value: `${overviewStats.upcomingDrives} ${overviewStats.upcomingDrives === 1 ? "Company" : "Companies"}`,
-      sub: upcomingCompanies.length > 0 ? upcomingCompanies.join(", ") : "No upcoming visits scheduled",
-      icon: <Calendar className="w-4 h-4" />,
-      iconBox: "bg-blue-50 text-blue-600",
-      valueClass: "text-[#111827]",
-    },
-    {
-      label: "Placements Confirmed",
-      value: `${overviewStats.placedStudents} Placed`,
-      sub: "Official selections with Clause 4.2 lock",
-      icon: <Award className="w-4 h-4" />,
-      iconBox: "bg-emerald-50 text-emerald-600",
-      valueClass: "text-emerald-700",
-    },
-  ];
-
   return (
-    <main className="p-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#111827] tracking-tight">
-            Recruitment Drives
-          </h1>
-          <p className="text-xs text-gray-500 mt-1">
-            Manage campus recruitment drives, eligibility pools, and official student selections.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsCreateModalOpen(true)}
-          className="h-9 px-4 bg-[#FECC00] hover:bg-[#E5B800] text-[#111827] font-bold text-xs rounded flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Post New Drive</span>
-        </button>
-      </div>
-
+    <main className="console-page">
+      <ConsolePageHeader title="Placement drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, student eligibility and official selections." busy={isLoading} actions={<>
+        <ConsoleButton onClick={loadDrives} disabled={isLoading}>Refresh drives</ConsoleButton>
+        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}><Plus className="h-4 w-4" />Create drive</ConsoleButton>
+      </>} />
       {error && (
         <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-          <span>{error}</span>
+          <span>{error}</span><button onClick={loadDrives} disabled={isLoading} className="underline">Retry</button>
         </div>
       )}
 
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {kpiCards.map(({ label, value, sub, icon, iconBox, valueClass }) => (
-          <div key={label} className="bg-white border border-[#E5E7EB] rounded p-4 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center justify-between text-xs text-gray-500 font-semibold uppercase tracking-wider">
-              <span>{label}</span>
-              <div className={`w-8 h-8 rounded flex items-center justify-center ${iconBox}`}>
-                {icon}
-              </div>
-            </div>
-            <div className={`my-2 text-2xl font-bold font-mono tabular-nums ${valueClass}`}>
-              {value}
-            </div>
-            <div className="text-[11px] text-gray-500 truncate">{sub}</div>
-          </div>
-        ))}
-      </section>
+      <ConsoleMetrics items={[
+        { label: "Ongoing drives", value: overviewStats.activeDrives, description: "Recruitment drives currently in progress" },
+        { label: "Upcoming drives", value: overviewStats.upcomingDrives, description: upcomingCompanies.join(", ") || "No upcoming visits scheduled" },
+        { label: "Official selections", value: overviewStats.placedStudents, description: "Recorded placement outcomes", tone: "success" },
+      ]} footer={`${drives.length} recruitment drives in the placement console`} />
 
-      <section className="bg-white border border-[#E5E7EB] rounded shadow-xs p-5 space-y-4">
-        <div className="flex flex-wrap items-center gap-6 border-b border-[#E5E7EB] text-xs">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`pb-3 font-semibold transition-colors cursor-pointer ${
-                activeTab === tab.key
-                  ? "border-b-2 border-[#FECC00] text-[#111827] font-bold"
-                  : "text-gray-500 hover:text-[#111827]"
-              }`}
-            >
-              {tab.label} ({statusCounts[tab.key]})
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2">
-            <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search company or role..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-[#E5E7EB] rounded text-xs text-gray-700 focus:outline-none focus:border-[#111827]"
-              />
-            </div>
+      <section className="console-section p-4 space-y-4">
+        <ConsoleFilterTabs label="Filter drives by status" items={STATUS_TABS.map(tab => ({ ...tab, count: statusCounts[tab.key] }))} value={activeTab} onChange={value => { setActiveTab(value); setCurrentPage(1); }} />
+        <div className="console-filter-controls">
+          <div className="flex flex-wrap items-center gap-2">
+            <ConsoleSearch label="Search placement drives" value={searchQuery} onChange={value => { setSearchQuery(value); setCurrentPage(1); }} placeholder="Search company or role…" />
 
             <select
               value={ctcRange}
-              onChange={(e) => setCtcRange(e.target.value)}
-              className="h-8 px-2.5 bg-slate-50 border border-[#E5E7EB] rounded text-xs text-gray-700 focus:outline-none focus:border-[#111827]"
+              onChange={(e) => { setCtcRange(e.target.value); setCurrentPage(1); }}
+              aria-label="Filter drives by CTC"
+              className="console-select"
             >
               <option value="all">CTC: All Packages</option>
               <option value="high">&gt; ₹10.00 LPA</option>
@@ -232,13 +158,13 @@ export default function TpoDrivesPage() {
             </select>
           </div>
 
-          <span className="text-xs text-gray-500 font-mono">
+          <span className="text-xs text-gray-500 tabular-nums">
             Showing {filteredDrives.length} of {drives.length} drives
           </span>
         </div>
 
-        <div className="overflow-x-auto border border-[#E5E7EB] rounded">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="console-table-wrap">
+          <table className="console-table">
             <thead>
               <tr className="bg-slate-50 text-gray-600 font-semibold border-b border-[#E5E7EB]">
                 <th className="py-2.5 px-3">COMPANY &amp; ROLE</th>
@@ -290,11 +216,10 @@ export default function TpoDrivesPage() {
                   </td>
                 </tr>
               ) : (
-                filteredDrives.map((drive) => {
+                visibleDrives.map((drive) => {
                   const companyName = drive.companyName || drive.company?.name || "Company";
                   const roleTitle = drive.jobRoleTitle || drive.jobRole?.title || drive.title;
                   const statusMeta = DRIVE_STATUS_META[drive.status] || DRIVE_STATUS_META.UPCOMING;
-                  const isActive = drive.status === "UPCOMING" || drive.status === "ONGOING";
 
                   return (
                     <tr
@@ -342,11 +267,7 @@ export default function TpoDrivesPage() {
                             e.stopPropagation();
                             navigate(`/drives/${drive.id}`);
                           }}
-                          className={`h-7 px-3 font-bold rounded text-xs transition-colors cursor-pointer shadow-xs inline-flex items-center gap-1 ${
-                            isActive
-                              ? "bg-[#FECC00] hover:bg-[#E5B800] text-[#111827]"
-                              : "bg-slate-100 hover:bg-slate-200 text-[#111827]"
-                          }`}
+                          className="console-button console-button-secondary"
                         >
                           <span>Open Drive</span>
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -360,6 +281,8 @@ export default function TpoDrivesPage() {
           </table>
         </div>
       </section>
+
+      <Pagination currentPage={safePage} totalPages={totalPages} totalItems={filteredDrives.length} pageSize={pageSize} onPageChange={setCurrentPage} recordLabel="drives" />
 
       <CreateDriveModal
         isOpen={isCreateModalOpen}

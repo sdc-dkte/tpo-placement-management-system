@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { X, UserPlus, Edit3, Loader2, AlertCircle } from "lucide-react";
 
 export default function StudentFormModal({
@@ -8,6 +8,10 @@ export default function StudentFormModal({
   initialData = null,
   departments = [],
 }) {
+  const dialogRef = useRef(null);
+  const busyRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const initializedRef = useRef(null);
   const isEditMode = Boolean(initialData);
 
   const [formData, setFormData] = useState({
@@ -30,6 +34,11 @@ export default function StudentFormModal({
 
   // Populate form with initial data when editing or reset for creation
   useEffect(() => {
+    if (!isOpen) { initializedRef.current = null; return; }
+    const key = initialData?.id ?? "new";
+    if (initializedRef.current === key) return;
+    initializedRef.current = key;
+    dirtyRef.current = false;
     if (initialData) {
       setFormData({
         PRN: initialData.prn || initialData.PRN || "",
@@ -42,7 +51,7 @@ export default function StudentFormModal({
           "",
         graduationYear: initialData.graduationYear || 2026,
         academicPathway: initialData.academicPathway || "HSC",
-        CGPA: initialData.cgpa !== null && initialData.cgpa !== undefined ? initialData.cgpa : "",
+        CGPA: initialData.cgpa ?? initialData.CGPA ?? "",
         tenthPercentage:
           initialData.tenthPercentage !== null && initialData.tenthPercentage !== undefined
             ? initialData.tenthPercentage
@@ -55,7 +64,7 @@ export default function StudentFormModal({
           initialData.diplomaPercentage !== null && initialData.diplomaPercentage !== undefined
             ? initialData.diplomaPercentage
             : "",
-        activeBacklogs: initialData.backlogs !== undefined ? initialData.backlogs : 0,
+        activeBacklogs: initialData.backlogs ?? initialData.activeBacklogs ?? 0,
       });
     } else {
       setFormData({
@@ -76,9 +85,27 @@ export default function StudentFormModal({
     setSubmitError(null);
   }, [initialData, departments, isOpen]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    const opener = document.activeElement;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [isOpen]);
+
+  const requestClose = () => {
+    if (busyRef.current) return;
+    if (dirtyRef.current && !window.confirm("Discard unsaved student changes?")) return;
+    onClose();
+  };
+
   if (!isOpen) return null;
 
   const handleChange = (e) => {
+    dirtyRef.current = true;
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) {
@@ -139,7 +166,8 @@ export default function StudentFormModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (busyRef.current || !validate()) return;
+    busyRef.current = true;
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -168,29 +196,23 @@ export default function StudentFormModal({
       console.error("Student form submission error:", err);
       setSubmitError(err.message || "Failed to save student record.");
     } finally {
+      busyRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
-
-      {/* Modal Dialog */}
-      <div className="relative w-full max-w-2xl bg-white border border-[#E5E7EB] rounded-lg shadow-2xl flex flex-col max-h-[90vh] overflow-hidden z-10 animate-fadeIn">
+    <dialog ref={dialogRef} aria-labelledby="student-form-title" onCancel={e => { e.preventDefault(); requestClose(); }} className="console-form console-dialog m-auto p-0 w-[672px] max-w-[95vw] bg-white border rounded-lg max-h-[90vh] overflow-hidden">
+      <div className="flex flex-col max-h-[90vh]">
         {/* Modal Header */}
-        <div className="h-16 px-6 border-b border-[#E5E7EB] flex items-center justify-between bg-white flex-shrink-0">
+        <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-white flex-shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded bg-gray-100 flex items-center justify-center text-gray-800">
               {isEditMode ? <Edit3 className="w-4 h-4 text-blue-600" /> : <UserPlus className="w-4 h-4 text-gray-800" />}
             </div>
             <div>
-              <h2 className="text-sm font-bold text-gray-900 tracking-tight">
-                {isEditMode ? `Edit Candidate: ${formData.name || formData.PRN}` : "Add Candidate to Registry"}
+              <h2 id="student-form-title" className="text-sm font-bold text-gray-900 tracking-tight">
+                {isEditMode ? `Edit student: ${formData.name || formData.PRN}` : "Add student"}
               </h2>
               <p className="text-[11px] text-gray-500">
                 {isEditMode
@@ -202,7 +224,9 @@ export default function StudentFormModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
+            aria-label="Close student form"
+            disabled={isSubmitting}
             className="text-gray-400 hover:text-gray-600 p-1.5 rounded transition"
           >
             <X className="w-5 h-5" />
@@ -212,12 +236,13 @@ export default function StudentFormModal({
         {/* Modal Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto flex-1">
           {submitError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded text-rose-700 text-xs flex items-center gap-2">
+            <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{submitError}</span>
             </div>
           )}
 
+          <fieldset disabled={isSubmitting} className="space-y-5">
           {/* Section 1: Candidate Identity */}
           <div>
             <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider mb-3">
@@ -225,12 +250,15 @@ export default function StudentFormModal({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-PRN" className="block text-xs font-medium text-gray-700 mb-1">
                   PRN (Permanent Reg. No.) *
                 </label>
                 <input
                   type="text"
                   name="PRN"
+                  id="student-PRN"
+                  aria-invalid={Boolean(errors.PRN)}
+                  aria-describedby={errors.PRN ? "student-PRN-error" : undefined}
                   disabled={isEditMode}
                   value={formData.PRN}
                   onChange={handleChange}
@@ -239,37 +267,43 @@ export default function StudentFormModal({
                     isEditMode ? "bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300" : "border-gray-300 focus:border-gray-900"
                   }`}
                 />
-                {errors.PRN && <p className="text-[11px] text-rose-600 mt-0.5">{errors.PRN}</p>}
+                {errors.PRN && <p id="student-PRN-error" className="text-[11px] text-rose-600 mt-0.5">{errors.PRN}</p>}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-name" className="block text-xs font-medium text-gray-700 mb-1">
                   Full Name *
                 </label>
                 <input
                   type="text"
                   name="name"
+                  id="student-name"
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? "student-name-error" : undefined}
                   value={formData.name}
                   onChange={handleChange}
                   placeholder="e.g. Rohan Patil"
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded focus:border-gray-900"
                 />
-                {errors.name && <p className="text-[11px] text-rose-600 mt-0.5">{errors.name}</p>}
+                {errors.name && <p id="student-name-error" className="text-[11px] text-rose-600 mt-0.5">{errors.name}</p>}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-email" className="block text-xs font-medium text-gray-700 mb-1">
                   Email Address *
                 </label>
                 <input
                   type="email"
                   name="email"
+                  id="student-email"
+                  aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? "student-email-error" : undefined}
                   value={formData.email}
                   onChange={handleChange}
                   placeholder="rohan.p@dkte.ac.in"
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded focus:border-gray-900"
                 />
-                {errors.email && <p className="text-[11px] text-rose-600 mt-0.5">{errors.email}</p>}
+                {errors.email && <p id="student-email-error" className="text-[11px] text-rose-600 mt-0.5">{errors.email}</p>}
               </div>
             </div>
           </div>
@@ -281,11 +315,14 @@ export default function StudentFormModal({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-departmentId" className="block text-xs font-medium text-gray-700 mb-1">
                   Department / Branch *
                 </label>
                 <select
                   name="departmentId"
+                  id="student-departmentId"
+                  aria-invalid={Boolean(errors.departmentId)}
+                  aria-describedby={errors.departmentId ? "student-departmentId-error" : undefined}
                   value={formData.departmentId}
                   onChange={handleChange}
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded bg-white focus:border-gray-900"
@@ -298,16 +335,19 @@ export default function StudentFormModal({
                   ))}
                 </select>
                 {errors.departmentId && (
-                  <p className="text-[11px] text-rose-600 mt-0.5">{errors.departmentId}</p>
+                  <p id="student-departmentId-error" className="text-[11px] text-rose-600 mt-0.5">{errors.departmentId}</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-graduationYear" className="block text-xs font-medium text-gray-700 mb-1">
                   Graduation Year *
                 </label>
                 <select
                   name="graduationYear"
+                  id="student-graduationYear"
+                  aria-invalid={Boolean(errors.graduationYear)}
+                  aria-describedby={errors.graduationYear ? "student-graduationYear-error" : undefined}
                   value={formData.graduationYear}
                   onChange={handleChange}
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded bg-white focus:border-gray-900"
@@ -319,16 +359,17 @@ export default function StudentFormModal({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <span className="block text-xs font-medium text-gray-700 mb-1">
                   Academic Pathway *
-                </label>
+                </span>
                 <div className="grid grid-cols-2 gap-2 mt-0.5">
                   <button
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, academicPathway: "HSC" }))}
+                    aria-pressed={formData.academicPathway === "HSC"}
+                    onClick={() => { dirtyRef.current = true; setFormData(prev => ({ ...prev, academicPathway: "HSC" })); }}
                     className={`py-1.5 text-xs font-semibold rounded border transition ${
                       formData.academicPathway === "HSC"
-                        ? "bg-[#FECC00] text-gray-950 border-[#E5B800]"
+                        ? "bg-gray-900 text-white border-gray-900"
                         : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
                     }`}
                   >
@@ -336,10 +377,11 @@ export default function StudentFormModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, academicPathway: "DIPLOMA" }))}
+                    aria-pressed={formData.academicPathway === "DIPLOMA"}
+                    onClick={() => { dirtyRef.current = true; setFormData(prev => ({ ...prev, academicPathway: "DIPLOMA" })); }}
                     className={`py-1.5 text-xs font-semibold rounded border transition ${
                       formData.academicPathway === "DIPLOMA"
-                        ? "bg-[#FECC00] text-gray-950 border-[#E5B800]"
+                        ? "bg-gray-900 text-white border-gray-900"
                         : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
                     }`}
                   >
@@ -357,7 +399,7 @@ export default function StudentFormModal({
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-CGPA" className="block text-xs font-medium text-gray-700 mb-1">
                   CGPA (0.00 – 10.00)
                 </label>
                 <input
@@ -366,34 +408,40 @@ export default function StudentFormModal({
                   min="0"
                   max="10"
                   name="CGPA"
+                  id="student-CGPA"
+                  aria-invalid={Boolean(errors.CGPA)}
+                  aria-describedby={errors.CGPA ? "student-CGPA-error" : undefined}
                   value={formData.CGPA}
                   onChange={handleChange}
                   placeholder="8.50"
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded tabular-nums focus:border-gray-900"
                 />
-                {errors.CGPA && <p className="text-[11px] text-rose-600 mt-0.5">{errors.CGPA}</p>}
+                {errors.CGPA && <p id="student-CGPA-error" className="text-[11px] text-rose-600 mt-0.5">{errors.CGPA}</p>}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-activeBacklogs" className="block text-xs font-medium text-gray-700 mb-1">
                   Active Backlogs
                 </label>
                 <input
                   type="number"
                   min="0"
                   name="activeBacklogs"
+                  id="student-activeBacklogs"
+                  aria-invalid={Boolean(errors.activeBacklogs)}
+                  aria-describedby={errors.activeBacklogs ? "student-activeBacklogs-error" : undefined}
                   value={formData.activeBacklogs}
                   onChange={handleChange}
                   placeholder="0"
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded tabular-nums focus:border-gray-900"
                 />
                 {errors.activeBacklogs && (
-                  <p className="text-[11px] text-rose-600 mt-0.5">{errors.activeBacklogs}</p>
+                  <p id="student-activeBacklogs-error" className="text-[11px] text-rose-600 mt-0.5">{errors.activeBacklogs}</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
+                <label htmlFor="student-tenthPercentage" className="block text-xs font-medium text-gray-700 mb-1">
                   10th Percentage (%) *
                 </label>
                 <input
@@ -402,19 +450,22 @@ export default function StudentFormModal({
                   min="0"
                   max="100"
                   name="tenthPercentage"
+                  id="student-tenthPercentage"
+                  aria-invalid={Boolean(errors.tenthPercentage)}
+                  aria-describedby={errors.tenthPercentage ? "student-tenthPercentage-error" : undefined}
                   value={formData.tenthPercentage}
                   onChange={handleChange}
                   placeholder="85.50"
                   className="w-full text-xs px-3 py-2 border border-gray-300 rounded tabular-nums focus:border-gray-900"
                 />
                 {errors.tenthPercentage && (
-                  <p className="text-[11px] text-rose-600 mt-0.5">{errors.tenthPercentage}</p>
+                  <p id="student-tenthPercentage-error" className="text-[11px] text-rose-600 mt-0.5">{errors.tenthPercentage}</p>
                 )}
               </div>
 
               {formData.academicPathway === "HSC" ? (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                  <label htmlFor="student-twelfthPercentage" className="block text-xs font-medium text-gray-700 mb-1">
                     12th Percentage (%) *
                   </label>
                   <input
@@ -423,18 +474,21 @@ export default function StudentFormModal({
                     min="0"
                     max="100"
                     name="twelfthPercentage"
+                  id="student-twelfthPercentage"
+                  aria-invalid={Boolean(errors.twelfthPercentage)}
+                  aria-describedby={errors.twelfthPercentage ? "student-twelfthPercentage-error" : undefined}
                     value={formData.twelfthPercentage}
                     onChange={handleChange}
                     placeholder="82.40"
                     className="w-full text-xs px-3 py-2 border border-gray-300 rounded tabular-nums focus:border-gray-900"
                   />
                   {errors.twelfthPercentage && (
-                    <p className="text-[11px] text-rose-600 mt-0.5">{errors.twelfthPercentage}</p>
+                    <p id="student-twelfthPercentage-error" className="text-[11px] text-rose-600 mt-0.5">{errors.twelfthPercentage}</p>
                   )}
                 </div>
               ) : (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                  <label htmlFor="student-diplomaPercentage" className="block text-xs font-medium text-gray-700 mb-1">
                     Diploma Percentage (%) *
                   </label>
                   <input
@@ -443,33 +497,37 @@ export default function StudentFormModal({
                     min="0"
                     max="100"
                     name="diplomaPercentage"
+                  id="student-diplomaPercentage"
+                  aria-invalid={Boolean(errors.diplomaPercentage)}
+                  aria-describedby={errors.diplomaPercentage ? "student-diplomaPercentage-error" : undefined}
                     value={formData.diplomaPercentage}
                     onChange={handleChange}
                     placeholder="84.20"
                     className="w-full text-xs px-3 py-2 border border-gray-300 rounded tabular-nums focus:border-gray-900"
                   />
                   {errors.diplomaPercentage && (
-                    <p className="text-[11px] text-rose-600 mt-0.5">{errors.diplomaPercentage}</p>
+                    <p id="student-diplomaPercentage-error" className="text-[11px] text-rose-600 mt-0.5">{errors.diplomaPercentage}</p>
                   )}
                 </div>
               )}
             </div>
           </div>
 
+          </fieldset>
           {/* Footer Actions */}
           <div className="pt-4 border-t border-[#E5E7EB] flex items-center justify-end gap-3">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition cursor-pointer"
+              className="console-button console-button-secondary"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 text-xs font-bold text-[#111827] bg-dkte-gold hover:bg-dkte-gold-hover rounded-md shadow-xs flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer active:scale-[0.98]"
+              className="console-button console-button-primary"
             >
               {isSubmitting ? (
                 <>
@@ -477,12 +535,12 @@ export default function StudentFormModal({
                   <span>Saving Record...</span>
                 </>
               ) : (
-                <span>{isEditMode ? "Save Changes" : "Create Candidate Record"}</span>
+                <span>{isEditMode ? "Save changes" : "Add student"}</span>
               )}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

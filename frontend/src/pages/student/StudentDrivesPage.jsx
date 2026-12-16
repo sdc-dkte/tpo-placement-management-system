@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Briefcase,
   Calendar,
@@ -7,7 +7,8 @@ import {
   XCircle,
   Loader2,
 } from "lucide-react";
-import { getDrivesApi, getMyDriveEligibilityApi } from "../../api/drives";
+import { checkEligibility } from "../../utils/eligibilityChecks";
+import { getAllDrivesApi, getMyDriveEligibilityApi } from "../../api/drives";
 import {
   DRIVE_STATUS_META,
   formatCTC,
@@ -16,37 +17,41 @@ import {
 } from "../../utils/drives";
 
 export default function StudentDrivesPage() {
+  const generation = useRef(0);
+  const retrying = useRef(new Set());
   const [drives, setDrives] = useState([]);
   const [eligibilityByDrive, setEligibilityByDrive] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [view, setView] = useState("active");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
+    generation.current += 1;
+    retrying.current.clear();
 
     async function load() {
       setIsLoading(true);
       setError(null);
       try {
-        const res = await getDrivesApi({
-          limit: 50,
+        const res = await getAllDrivesApi({
           sortBy: "driveDate",
           sortOrder: "asc",
         });
         const activeDrives = (res.data || []).filter((d) =>
-          ["UPCOMING", "ONGOING"].includes(d.status)
+          view === "active" ? ["UPCOMING", "ONGOING"].includes(d.status) : ["COMPLETED", "CANCELLED"].includes(d.status)
         );
         if (!active) return;
         setDrives(activeDrives);
 
-        const checks = await Promise.all(
-          activeDrives.map((d) =>
-            getMyDriveEligibilityApi(d.id)
-              .then((r) => [d.id, r.data])
-              .catch(() => [d.id, null])
-          )
-        );
-        if (active) setEligibilityByDrive(Object.fromEntries(checks));
+        const ids = activeDrives.filter(d => ["UPCOMING", "ONGOING"].includes(d.status)).map(d => d.id);
+        setEligibilityByDrive(Object.fromEntries(ids.map(id => [id, { status: "loading" }])));
+        setIsLoading(false);
+        await checkEligibility(ids, getMyDriveEligibilityApi, (id, result) => {
+          setEligibilityByDrive(previous => ({ ...previous, [id]: result }));
+        }, () => active);
+
       } catch (err) {
         if (active) setError(err.message || "Failed to load drives noticeboard.");
       } finally {
@@ -57,8 +62,20 @@ export default function StudentDrivesPage() {
     load();
     return () => {
       active = false;
+      generation.current += 1;
     };
-  }, []);
+  }, [view, retry]);
+
+  const retryEligibility = async id => {
+    if (retrying.current.has(id)) return;
+    const currentGeneration = generation.current;
+    retrying.current.add(id);
+    setEligibilityByDrive(previous => ({ ...previous, [id]: { status: "loading" } }));
+    await checkEligibility([id], getMyDriveEligibilityApi, (driveId, result) => {
+      setEligibilityByDrive(previous => ({ ...previous, [driveId]: result }));
+    }, () => currentGeneration === generation.current);
+    if (currentGeneration === generation.current) retrying.current.delete(id);
+  };
 
   return (
     <div className="space-y-6">
@@ -71,6 +88,7 @@ export default function StudentDrivesPage() {
         </p>
       </div>
 
+      <div className="flex gap-3 text-sm"><button aria-pressed={view === "active"} onClick={() => setView("active")} className="border rounded px-3 py-2">Upcoming / ongoing</button><button aria-pressed={view === "past"} onClick={() => setView("past")} className="border rounded px-3 py-2">Past drives</button></div>
       {isLoading ? (
         <div className="p-12 text-center text-gray-500 bg-white border border-[#E5E7EB] rounded">
           <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#111827]" />
@@ -78,13 +96,13 @@ export default function StudentDrivesPage() {
         </div>
       ) : error ? (
         <div className="p-4 bg-red-50 border border-red-200 rounded text-xs text-red-800">
-          {error}
+          {error} <button onClick={() => setRetry(n => n + 1)} className="underline">Retry</button>
         </div>
       ) : drives.length === 0 ? (
         <div className="p-12 text-center text-gray-500 bg-white border border-[#E5E7EB] rounded">
           <Briefcase className="w-8 h-8 text-gray-400 mx-auto mb-2" />
           <span className="text-sm font-semibold text-gray-700 block">
-            No upcoming or ongoing campus recruitment drives.
+            {view === "active" ? "No upcoming or ongoing campus recruitment drives." : "No past drives."}
           </span>
           <span className="text-xs text-gray-500 mt-1 block">
             New placement schedules will appear here once announced by the TPO.
@@ -97,7 +115,8 @@ export default function StudentDrivesPage() {
             const roleTitle = drive.jobRoleTitle || drive.jobRole?.title || drive.title;
             const criteria = drive.eligibilityCriteria;
             const statusMeta = DRIVE_STATUS_META[drive.status] || DRIVE_STATUS_META.UPCOMING;
-            const myElig = eligibilityByDrive[drive.id];
+            const check = eligibilityByDrive[drive.id];
+            const myElig = check?.data;
 
             return (
               <div
@@ -161,7 +180,7 @@ export default function StudentDrivesPage() {
 
                 <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    {myElig ? (
+                    {view === "past" ? <span className="text-xs text-gray-500">Drive closed · Historical notice</span> : myElig ? (
                       myElig.isEligible ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -174,13 +193,14 @@ export default function StudentDrivesPage() {
                         </span>
                       )
                     ) : (
-                      <span className="text-[11px] text-gray-500">Eligibility unavailable</span>
+                      <span className="text-[11px] text-gray-500" role="status">{check?.status === "loading" ? "Checking eligibility…" : "Eligibility unavailable"}</span>
                     )}
 
                     <span className="text-[10px] text-gray-400 font-mono shrink-0">
                       Clause 4.2
                     </span>
                   </div>
+                  {view === "active" && check?.status === "error" && <p role="alert" className="text-xs text-red-700">{check.error} <button type="button" onClick={() => retryEligibility(drive.id)} className="underline">Retry eligibility</button></p>}
                   {myElig && !myElig.isEligible && myElig.reasons?.length > 0 && (
                     <p className="text-[11px] text-red-700 leading-snug">
                       {myElig.reasons.join(" ")}

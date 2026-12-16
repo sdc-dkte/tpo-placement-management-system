@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { collectPages } from "../utils/pagination";
 
 function buildQuery(params = {}, keys = []) {
   const query = new URLSearchParams();
@@ -46,21 +47,8 @@ export const getEligibleStudentsForDriveApi = (driveId, params = {}) =>
     ])}`
   );
 
-export async function getAllEligibleStudentsForDriveApi(driveId, params = {}) {
-  const first = await getEligibleStudentsForDriveApi(driveId, { ...params, page: 1, limit: 100 });
-  const totalPages = first?.pagination?.totalPages || 1;
-  if (totalPages <= 1) return first;
-
-  const rest = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, i) =>
-      getEligibleStudentsForDriveApi(driveId, { ...params, page: i + 2, limit: 100 })
-    )
-  );
-  return {
-    ...first,
-    data: [first.data || [], ...rest.map((r) => r?.data || [])].flat(),
-  };
-}
+export const getAllEligibleStudentsForDriveApi = (driveId, params = {}) =>
+  collectPages(page => getEligibleStudentsForDriveApi(driveId, { ...params, page, limit: 100 }));
 
 export const getMyDriveEligibilityApi = (driveId) =>
   apiClient(`/drives/${driveId}/eligibility/me`);
@@ -74,7 +62,7 @@ export const createEmailCampaignApi = (campaignData) =>
 export const updateEmailCampaignApi = (campaignId, updateData) =>
   apiClient(`/email-campaigns/${campaignId}`, { method: "PATCH", body: updateData });
 
-export const getCompaniesForSelectApi = () => apiClient("/companies?limit=100");
+export const getCompaniesForSelectApi = () => collectPages(page => apiClient(`/companies?isActive=true&limit=100&page=${page}`));
 
 export const createCompanyQuickApi = (companyData) =>
   apiClient("/companies", { method: "POST", body: companyData });
@@ -92,4 +80,10 @@ export const bulkCreateSelectionsApi = ({ driveId, packageLPA, prns }) =>
   });
 
 export const getDriveSelectionsApi = (driveId) =>
-  apiClient(`/selections?driveId=${driveId}&limit=100`);
+  collectPages(page => apiClient(`/selections?driveId=${driveId}&limit=100&page=${page}`));
+
+export const getAllDrivesApi = params => collectPages(page => getDrivesApi({ ...params, limit: 100, page }));
+export const updateSelectionStatusApi = (id, status) => apiClient(`/selections/${id}/status`, { method: "PATCH", body: { status } });
+export const getSelectionApi = id => apiClient(`/selections/${id}`);
+export const updateDriveApi = (id, body) => apiClient(`/drives/${id}`, { method: "PATCH", body });
+export const replaceDriveCriteriaApi = (id, body) => apiClient(`/drives/${id}/eligibility-criteria`, { method: "PUT", body });

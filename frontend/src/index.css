@@ -53,7 +53,75 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(17, 24, 39, 0.65);
+  background-color: rgba(17, 24, 39, 0.6);
   backdrop-filter: blur(2px);
 }
 
+
+/* Shared TPO console patterns: directory, drives and drive operations. */
+@layer components {
+  .console-page { @apply p-4 sm:p-6 lg:p-8 space-y-6 min-w-0; }
+  .console-page-header { @apply flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between; }
+  .console-page-actions { @apply flex flex-wrap items-center gap-2 shrink-0; }
+  .console-button { @apply inline-flex min-h-9 items-center justify-center gap-2 rounded border px-3 py-2 text-xs font-semibold leading-4 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+  .console-button-primary { @apply border-transparent bg-dkte-gold text-gray-900 hover:bg-dkte-gold-hover; }
+  .console-button-secondary { @apply border-gray-200 bg-white text-gray-700 hover:bg-slate-50; }
+  .console-button-quiet { @apply border-transparent bg-transparent text-gray-600 hover:bg-slate-100 hover:text-gray-900; }
+  .console-button-danger { @apply border-rose-200 bg-white text-rose-700 hover:bg-rose-50; }
+  .console-metrics { @apply rounded border border-gray-200 bg-white overflow-hidden; }
+  .console-section { @apply rounded border border-gray-200 bg-white; }
+  .console-toolbar { @apply flex flex-wrap items-center justify-between gap-3 rounded border border-gray-200 bg-white p-3; }
+  .console-input { @apply h-9 w-full rounded border border-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400; }
+  .console-select { @apply h-9 rounded border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 cursor-pointer; }
+  .console-filter-tabs { @apply flex items-center gap-5 overflow-x-auto border-b border-gray-200; }
+  .console-filter-tab { @apply shrink-0 inline-flex items-center justify-center gap-1.5 border-b-2 border-transparent py-3 text-xs font-medium text-gray-500 whitespace-nowrap hover:text-gray-900; }
+  .console-filter-tab-active { @apply border-dkte-gold text-gray-900 font-semibold; }
+  .console-table { @apply w-full border-collapse text-left text-sm text-gray-700; }
+  .console-table th { @apply bg-slate-50 px-3 py-3 text-xs font-semibold text-gray-500; }
+  .console-table td { @apply px-3 py-3 align-middle; }
+  .console-table tbody tr { @apply border-t border-gray-200; }
+  .console-table-wrap { @apply overflow-x-auto rounded border border-gray-200 bg-white; }
+  .console-form { @apply text-sm text-gray-700; }
+}
+
+.console-button:focus-visible,
+.console-filter-tab:focus-visible,
+.console-form button:focus-visible {
+  outline: 2px solid #111827;
+  outline-offset: 3px;
+}
+.console-input:focus,
+.console-select:focus,
+.console-form input:focus-visible,
+.console-form select:focus-visible,
+.console-form textarea:focus-visible {
+  outline: 2px solid #94a3b8;
+  outline-offset: 2px;
+  border-color: #111827;
+}
+.console-table th { letter-spacing: .04em; text-transform: uppercase; }
+.console-dialog { border-radius: 6px; border-color: #e5e7eb; }
+.console-form input:not([type="checkbox"]):not([type="radio"]),
+.console-form select,
+.console-form textarea {
+  border-radius: 4px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #111827;
+  font-size: 13px;
+  line-height: 20px;
+  min-height: 36px;
+}
+.console-form input:disabled,
+.console-form select:disabled,
+.console-form textarea:disabled { background: #f8fafc; }
+.console-form input[type="checkbox"], .console-page input[type="checkbox"] { accent-color: #111827; }
+.console-form h2 { font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -.015em; }
+.console-page :is(.console-table-wrap, .console-section) { box-shadow: none; }
+@layer components {
+  .console-filter-controls { @apply flex flex-wrap items-center justify-between gap-3 text-xs; }
+}
+.console-dialog { box-shadow: 0 16px 48px rgb(15 23 42 / 0.16); }
+.console-form .console-button-primary { color: #111827; }
+
+.console-modal-overlay { background: rgb(17 24 39 / .6); backdrop-filter: blur(2px); }
