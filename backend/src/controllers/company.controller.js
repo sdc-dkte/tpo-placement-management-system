@@ -14,18 +14,18 @@ const getCompanies = async (req, res) => {
 
     const page = pageValue === undefined ? 1 : Number(pageValue);
     const limit = limitValue === undefined ? 20 : Number(limitValue);
-if (
-  !Number.isInteger(page) ||
-  page < 1 ||
-  !Number.isInteger(limit) ||
-  limit < 1 ||
-  limit > 100
-) {
-  return res.status(400).json({
-    success: false,
-    message: "Page must be a positive integer and limit must be between 1 and 100.",
-  });
-}
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page must be a positive integer and limit must be between 1 and 100.",
+      });
+    }
 
     // Build filters for company name and active status
     const where = {
@@ -37,7 +37,7 @@ if (
     // Apply isActive only when the query parameter is provided
     if (req.query.isActive !== undefined) {
       if (req.query.isActive !== "true" &&
-          req.query.isActive !== "false") {
+        req.query.isActive !== "false") {
         return res.status(400).json({
           success: false,
           message: "isActive must be true or false.",
@@ -119,18 +119,18 @@ const createCompany = async (req, res) => {
       });
     }
 
-if (website !== undefined && website !== null &&
-    typeof website !== "string") {
-  return res.status(400).json({
-    success: false,
-    message: "Website must be a string or null.",
-  });
-}
+    if (website !== undefined && website !== null &&
+      typeof website !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Website must be a string or null.",
+      });
+    }
 
-const cleanWebsite =
-  typeof website === "string" && website.trim()
-    ? website.trim()
-    : null;
+    const cleanWebsite =
+      typeof website === "string" && website.trim()
+        ? website.trim()
+        : null;
 
     // Validate website URL
     if (cleanWebsite) {
@@ -149,12 +149,12 @@ const cleanWebsite =
     }
 
     // Create company with the supplied active status
-   if (description !== undefined && description !== null &&
-    typeof description !== "string") {
-  return res.status(400).json({
-    success: false,
-    message: "Description must be a string or null.",
-  });
+    if (description !== undefined && description !== null &&
+      typeof description !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string or null.",
+      });
     }
 
     const cleanName = name.trim();
@@ -207,13 +207,13 @@ const getCompanyById = async (req, res) => {
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       include: {
-    jobRoles: true,
-    placementDrives: {
-        include: {
+        jobRoles: true,
+        placementDrives: {
+          include: {
             jobRole: true,
+          },
         },
-    },
-},
+      },
     });
 
     if (!company) {
@@ -378,28 +378,29 @@ const getCompanyPlacements = async (req, res) => {
 
     // Read pagination values from the query string
     const pageValue = req.query.page;
-const limitValue = req.query.limit;
+    const limitValue = req.query.limit;
 
-const page = pageValue === undefined ? 1 : Number(pageValue);
-const limit = limitValue === undefined ? 20 : Number(limitValue);
+    const page = pageValue === undefined ? 1 : Number(pageValue);
+    const limit = limitValue === undefined ? 20 : Number(limitValue);
 
-if (
-  !Number.isInteger(page) ||
-  page < 1 ||
-  !Number.isInteger(limit) ||
-  limit < 1 ||
-  limit > 100
-) {
-  return res.status(400).json({
-    success: false,
-    message:
-      "Page must be a positive integer and limit must be between 1 and 100.",
-  });
-}
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Page must be a positive integer and limit must be between 1 and 100.",
+      });
+    }
     const skip = (page - 1) * limit;
 
     const where = {
       drive: { companyId },
+      isVoided: false,
     };
 
     // Fetch placements and total count together

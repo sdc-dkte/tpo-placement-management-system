@@ -4,6 +4,8 @@ const router = express.Router();
 const {
     getDriveEligibleStudents,
     checkSpecificStudentEligibility,
+    approveDriveEligibilityException,
+    revokeDriveEligibilityException,
 } = require("../controllers/eligibility.controller");
 
 const authenticateToken = require("../middleware/auth.middleware");
@@ -27,6 +29,21 @@ router.get(
     authenticateToken,
     allowRoles("TPO"),
     checkSpecificStudentEligibility
+);
+
+// 3. Approve a student's drive eligibility exception (TPO only)
+router.post(
+    "/drives/:driveId/students/:studentId/exception",
+    authenticateToken,
+    allowRoles("TPO"),
+    approveDriveEligibilityException
+);
+
+router.post(
+    "/drives/:driveId/students/:studentId/exception/revoke",
+    authenticateToken,
+    allowRoles("TPO"),
+    revokeDriveEligibilityException
 );
 
 module.exports = router;
