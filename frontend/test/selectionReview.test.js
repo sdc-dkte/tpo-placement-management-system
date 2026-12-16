@@ -21,3 +21,11 @@ test("latest selections resolve uncertain retries without another write; pasted 
   assert.equal(result[0].status, "RECORDED");
   assert.equal(result[0].name, "Eligible student");
 });
+test("participation exceptions do not promise unsupported selection recording", () => {
+  const waived = { PRN: "26CS004", isEligible: true, isExceptionApproved: true, failedCriteria: ["CGPA below cutoff"], isPlaced: false };
+  const [result] = reviewSelectionRoster([waived.PRN], [waived], []);
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.message, /backend selection recording/);
+  const [placed] = reviewSelectionRoster([waived.PRN], [{ ...waived, isPlaced: true }], []);
+  assert.match(placed.message, /official selection already exists/);
+});

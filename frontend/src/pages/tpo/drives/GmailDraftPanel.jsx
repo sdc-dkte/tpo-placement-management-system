@@ -4,7 +4,7 @@ import { getAllEligibleStudentsForDriveApi } from "../../../api/drives";
 import { prepareGmailDrafts } from "../../../utils/gmailDrafts";
 import { formatCTC, formatDriveDate } from "../../../utils/drives";
 
-export default function GmailDraftPanel({ drive, subject, body, isEditing }) {
+export default function GmailDraftPanel({ drive, subject, body, isEditing, rosterRevision = 0 }) {
   const { user } = useContext(AuthContext);
   const [sender, setSender] = useState(user?.email || "");
   const [plan, setPlan] = useState(null);
@@ -13,7 +13,7 @@ export default function GmailDraftPanel({ drive, subject, body, isEditing }) {
   const [opened, setOpened] = useState([]);
   const [approved, setApproved] = useState(false);
   // Prepared URLs stay tied to the exact reviewed content and drive revision.
-  const fingerprint = JSON.stringify([drive, subject, body, sender]);
+  const fingerprint = JSON.stringify([drive, subject, body, sender, rosterRevision]);
   const current = plan?.fingerprint === fingerprint ? plan : null;
   const prepare = async () => {
     if (busy) return;
@@ -41,6 +41,7 @@ export default function GmailDraftPanel({ drive, subject, body, isEditing }) {
     <button type="button" disabled={busy || isEditing || drive.status === "CANCELLED"} onClick={prepare} className="console-button console-button-primary">{busy ? "Checking recipients…" : "Prepare Gmail drafts"}</button>
     {isEditing && <p className="text-xs">Save or cancel template edits before preparing batches.</p>}
     {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}
+    {plan && !current && <p className="text-xs text-amber-900">The drive, roster or message changed. Prepare and review fresh Gmail batches.</p>}
     {current && <div className="space-y-3 border rounded p-3 bg-slate-50">
       <p>{current.recipientCount} unique recipients · {current.batches.length} Gmail batches · maximum 100 students per batch.</p>
       <p className="text-xs">Batches may be smaller to keep the Gmail link within the app’s URL size limit. Daily Gmail sending limits still apply.</p>

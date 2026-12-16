@@ -30,6 +30,8 @@ export default function CandidateRosterTable({
   updatingSelection,
   canRecord,
   onResolveEligibility,
+  onException,
+  onCorrectSelection,
   onRefresh,
 }) {
   const [activeSubTab, setActiveSubTab] = useState("eligible");
@@ -119,10 +121,12 @@ export default function CandidateRosterTable({
                       </td>
                       <td className="py-3 px-3 text-center font-mono text-[11px] font-semibold">
                         <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold font-sans border ${student.isEligible ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-amber-50 text-amber-900 border-amber-200"}`}>
-                          {student.isEligible ? "Eligible" : "Ineligible"}
+                          {student.isExceptionApproved ? "TPO exception approved" : student.isEligible ? "Eligible" : "Ineligible"}
                         </span>
 
                         {!student.isEligible && <><ul className="text-left font-sans font-normal mt-2">{student.reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul><button onClick={() => onResolveEligibility(student)} disabled={isLoading} className="underline mt-2 text-xs font-sans">Review eligibility</button></>}
+                        {student.isExceptionApproved && <ul className="text-left font-sans font-normal mt-2">{student.failedCriteria?.map(reason => <li key={reason}>Waived: {reason}</li>)}</ul>}
+                        {(!student.isEligible || student.isExceptionApproved) && <button onClick={() => onException(student)} disabled={isLoading} className="block underline mt-2 text-xs font-sans">{student.isExceptionApproved ? "Manage exception" : "Approve participation exception…"}</button>}
                       </td>
                     </tr>
                   );
@@ -137,7 +141,7 @@ export default function CandidateRosterTable({
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-amber-800 shrink-0" />
               <span>
-                <strong>Single-offer policy:</strong> An official selection remains on record even if declined. Eligibility exceptions and record corrections require backend-team support.
+                <strong>Official records:</strong> Declined offers remain on record. Use Correct selection for an erroneous CTC/status or to void a mistaken entry. Participation exceptions do not permit a second official selection.
               </span>
             </div>
             <span className="font-mono text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
@@ -205,7 +209,7 @@ export default function CandidateRosterTable({
                             <Lock className="w-3 h-3 text-amber-800" />
                             OFFICIAL SELECTION RETAINED
                           </span>
-
+                          <button onClick={() => onCorrectSelection(student)} disabled={isLoading || Boolean(updatingSelection)} className="block underline mt-2 text-xs font-sans mx-auto">Correct selection…</button>
                         </td>
                       </tr>
                     );

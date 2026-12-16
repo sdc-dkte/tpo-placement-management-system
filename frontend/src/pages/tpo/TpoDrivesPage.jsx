@@ -6,7 +6,7 @@ import {
   Loader2,
   AlertCircle,
 } from "lucide-react";
-import { getAllDrivesApi } from "../../api/drives";
+import { getAllDrivesApi, getAllSelectionsApi } from "../../api/drives";
 import { getDashboardOverviewApi } from "../../api/students";
 import {
   DRIVE_STATUS_META,
@@ -33,7 +33,7 @@ export default function TpoDrivesPage() {
   const [overviewStats, setOverviewStats] = useState({
     activeDrives: 0,
     upcomingDrives: 0,
-    placedStudents: 0,
+    placedStudents: null,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -49,25 +49,25 @@ export default function TpoDrivesPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [drivesRes, overviewRes] = await Promise.all([
+      const [drivesRes, overviewRes, selectionsRes] = await Promise.all([
         getAllDrivesApi({ sortBy: "createdAt", sortOrder: "desc" }),
         getDashboardOverviewApi().catch(() => null),
+        getAllSelectionsApi().catch(() => null),
       ]);
 
-      const drivesList = drivesRes.data || [];
+      // Drive relation counts include voided history. The selections endpoint
+      // returns only active official records, including genuine offer declines.
+      const selectionCounts = new Map();
+      for (const selection of selectionsRes?.data || []) selectionCounts.set(selection.driveId, (selectionCounts.get(selection.driveId) || 0) + 1);
+      const drivesList = (drivesRes.data || []).map(drive => ({ ...drive, selectionsCount: selectionsRes ? selectionCounts.get(drive.id) || 0 : null }));
       setDrives(drivesList);
 
       const ongoingCount = drivesList.filter((d) => d.status === "ONGOING").length;
       const upcomingCount = drivesList.filter((d) => d.status === "UPCOMING").length;
-      const totalSelections = drivesList.reduce(
-        (sum, d) => sum + (d.selectionsCount || 0),
-        0
-      );
-
       setOverviewStats({
-        activeDrives: overviewRes?.data?.ongoingDrives ?? ongoingCount,
-        upcomingDrives: overviewRes?.data?.upcomingDrives ?? upcomingCount,
-        placedStudents: overviewRes?.data?.placedStudents ?? totalSelections,
+        activeDrives: ongoingCount,
+        upcomingDrives: upcomingCount,
+        placedStudents: overviewRes?.data?.placedStudents ?? null,
       });
     } catch (err) {
       setError(err.message || "Failed to load placement drives.");
@@ -136,7 +136,7 @@ export default function TpoDrivesPage() {
       <ConsoleMetrics items={[
         { label: "Ongoing drives", value: overviewStats.activeDrives, description: "Recruitment drives currently in progress" },
         { label: "Upcoming drives", value: overviewStats.upcomingDrives, description: upcomingCompanies.join(", ") || "No upcoming visits scheduled" },
-        { label: "Official selections", value: overviewStats.placedStudents, description: "Recorded placement outcomes", tone: "success" },
+        { label: "Placed students", value: overviewStats.placedStudents ?? "—", description: overviewStats.placedStudents == null ? "Placement totals unavailable; refresh to retry" : "Active students with selected or accepted offers", tone: "success" },
       ]} footer={`${drives.length} recruitment drives in the placement console`} />
 
       <section className="console-section p-4 space-y-4">
@@ -250,7 +250,7 @@ export default function TpoDrivesPage() {
                         {formatCTC(drive.packageLPA)}
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-[#111827] tabular-nums">
-                        {drive.selectionsCount ?? 0}
+                        <span title={drive.selectionsCount == null ? "Selection counts unavailable; refresh to retry" : "Active official selections, including declined offers"}>{drive.selectionsCount ?? "—"}</span>
                       </td>
                       <td className="py-3 px-3">
                         <span

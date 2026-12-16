@@ -184,7 +184,7 @@ export default function StudentDrivesPage() {
                       myElig.isEligible ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Eligible</span>
+                          <span>{myElig.isExceptionApproved ? "Eligible · TPO exception" : "Eligible"}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-800 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
@@ -206,6 +206,7 @@ export default function StudentDrivesPage() {
                       {myElig.reasons.join(" ")}
                     </p>
                   )}
+                  {myElig?.isExceptionApproved && <p className="text-[11px] text-gray-600">TPO approval applies to this drive only.{myElig.failedCriteria?.length ? ` Waived checks: ${myElig.failedCriteria.join(" ")}` : ""}</p>}
                 </div>
               </div>
             );

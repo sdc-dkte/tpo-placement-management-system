@@ -81,9 +81,24 @@ export const bulkCreateSelectionsApi = ({ driveId, packageLPA, prns }) =>
 
 export const getDriveSelectionsApi = (driveId) =>
   collectPages(page => apiClient(`/selections?driveId=${driveId}&limit=100&page=${page}`));
+export const getAllSelectionsApi = () =>
+  collectPages(page => apiClient(`/selections?limit=100&page=${page}`));
+export const getStudentOfficialSelectionApi = async prn => {
+  const response = await collectPages(page => apiClient(`/selections?search=${encodeURIComponent(prn)}&limit=100&page=${page}`));
+  return response.data.find(selection => selection.PRN === prn) || null;
+};
 
 export const getAllDrivesApi = params => collectPages(page => getDrivesApi({ ...params, limit: 100, page }));
 export const updateSelectionStatusApi = (id, status) => apiClient(`/selections/${id}/status`, { method: "PATCH", body: { status } });
 export const getSelectionApi = id => apiClient(`/selections/${id}`);
 export const updateDriveApi = (id, body) => apiClient(`/drives/${id}`, { method: "PATCH", body });
 export const replaceDriveCriteriaApi = (id, body) => apiClient(`/drives/${id}/eligibility-criteria`, { method: "PUT", body });
+
+export const getStudentDriveEligibilityApi = (driveId, studentId) =>
+  apiClient(`/eligibility/drives/${driveId}/students/${studentId}`);
+export const approveDriveExceptionApi = (driveId, studentId, body) =>
+  apiClient(`/eligibility/drives/${driveId}/students/${studentId}/exception`, { method: "POST", body });
+export const revokeDriveExceptionApi = (driveId, studentId, body) =>
+  apiClient(`/eligibility/drives/${driveId}/students/${studentId}/exception/revoke`, { method: "POST", body });
+export const correctSelectionApi = (selectionId, body) =>
+  apiClient(`/selections/${selectionId}/corrections`, { method: "POST", body });

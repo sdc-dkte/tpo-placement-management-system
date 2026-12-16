@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "test:drives": "node --test test/selectionImport.test.js test/pagination.test.js test/gmailDrafts.test.js test/selectionReview.test.js test/eligibilityChecks.test.js",
+    "test:drives": "node --test test/selectionImport.test.js test/pagination.test.js test/gmailDrafts.test.js test/selectionReview.test.js test/eligibilityChecks.test.js test/placementActions.test.js test/drivesApi.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

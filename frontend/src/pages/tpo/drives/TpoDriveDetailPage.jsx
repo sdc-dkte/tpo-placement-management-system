@@ -31,6 +31,8 @@ import BulkPrnPasteModal from "./BulkPrnPasteModal";
 import EditDriveModal from "./EditDriveModal";
 import { ConsolePageHeader, ConsoleButton } from "../../../components/console/ConsoleUI";
 import ResolveEligibilityModal from "./ResolveEligibilityModal";
+import EligibilityExceptionModal from "./EligibilityExceptionModal";
+import SelectionCorrectionModal from "./SelectionCorrectionModal";
 import { recordSelectionBatches } from "../../../utils/selectionImport";
 
 const mapSelectionRow = (s) => ({
@@ -58,8 +60,11 @@ export default function TpoDriveDetailPage() {
   const [isBulkPrnOpen, setIsBulkPrnOpen] = useState(false);
   const [editingDrive, setEditingDrive] = useState(false);
   const [eligibilityTarget, setEligibilityTarget] = useState(null);
+  const [exceptionTarget, setExceptionTarget] = useState(null);
+  const [correctionTarget, setCorrectionTarget] = useState(null);
   const [rosterError, setRosterError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [rosterRevision, setRosterRevision] = useState(0);
   const [updatingSelection, setUpdatingSelection] = useState(null);
   const [retry, setRetry] = useState(0);
 
@@ -79,6 +84,8 @@ export default function TpoDriveDetailPage() {
     setError(null);
     setRefreshing(false);
     setRosterError(null);
+    setEligibilityTarget(null); setExceptionTarget(null); setCorrectionTarget(null);
+    setIsBulkPrnOpen(false); setEditingDrive(false); setFeedback(null);
 
     Promise.all([
       getDriveByIdApi(driveId),
@@ -108,6 +115,7 @@ export default function TpoDriveDetailPage() {
     const generation = driveGeneration.current;
     const sequence = ++refreshSequence.current;
     const isCurrent = () => generation === driveGeneration.current && sequence === refreshSequence.current;
+    setRosterRevision(value => value + 1);
     setRefreshing(true); setRosterError(null);
     try {
       const [eligibleRes, selectionsRes] = await Promise.all([
@@ -126,7 +134,7 @@ export default function TpoDriveDetailPage() {
 
   const handleOfferStatus = async (student, status) => {
     if (updatingSelection) return;
-    if (!window.confirm(`Record ${status.replaceAll("_", " ").toLowerCase()} for ${student.name}? The single-offer restriction remains active, including for declined offers. The current backend does not support correcting final offer statuses; verify this outcome before saving.`)) return;
+    if (!window.confirm(`Record ${status.replaceAll("_", " ").toLowerCase()} for ${student.name}? The official selection stays on record. Use Correct selection only to fix an erroneous entry.`)) return;
     setUpdatingSelection(student.id);
     try {
       await updateSelectionStatusApi(student.id, status);
@@ -371,12 +379,16 @@ export default function TpoDriveDetailPage() {
         onOfferStatus={handleOfferStatus}
         updatingSelection={updatingSelection}
         onResolveEligibility={setEligibilityTarget}
+        onException={setExceptionTarget}
+        onCorrectSelection={setCorrectionTarget}
         onRefresh={refreshRosters}
         canRecord={drive.status !== "CANCELLED" && !refreshing}
         onOpenBulkPrnModal={() => setIsBulkPrnOpen(true)}
       />
 
-      <details className="console-section p-4"><summary className="cursor-pointer text-sm font-semibold">Email students via Gmail</summary><EmailOutreachCard drive={drive} eligibleCount={eligibleStudents.filter(s => s.isEligible).length} /></details>
+      <details className="console-section p-4"><summary className="cursor-pointer text-sm font-semibold">Email students via Gmail</summary><EmailOutreachCard drive={drive} rosterRevision={rosterRevision} eligibleCount={eligibleStudents.filter(s => s.isEligible).length} /></details>
+      {exceptionTarget && <EligibilityExceptionModal drive={drive} student={exceptionTarget} onClose={() => setExceptionTarget(null)} onSaved={async text => { await refreshRosters(); setFeedback({ type: "success", text }); }} />}
+      {correctionTarget && <SelectionCorrectionModal selection={correctionTarget} onClose={() => setCorrectionTarget(null)} onSaved={async text => { await refreshRosters(); setFeedback({ type: "success", text }); }} />}
       {eligibilityTarget && <ResolveEligibilityModal student={eligibilityTarget} onClose={() => setEligibilityTarget(null)} onEditCriteria={() => { setEligibilityTarget(null); setEditingDrive(true); }} onReviewSelection={id => { setEligibilityTarget(null); navigate(`/drives/${id}`); }} onSaved={async student => {
         await refreshRosters();
         const res = await getEligibleStudentsForDriveApi(drive.id, { statusFilter: "all", search: student.PRN, limit: 100 });

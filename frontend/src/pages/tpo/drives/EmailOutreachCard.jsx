@@ -11,11 +11,11 @@ import GmailDraftPanel from "./GmailDraftPanel";
 function buildDefaults() {
   return {
     subject: "[DKTE Placements] Campus Drive: {{company}} ({{ctc}})",
-    body: "Dear students,\n\nYou meet the academic criteria for the campus recruitment drive by {{company}} for {{role}} ({{ctc}}).\n\nSchedule: {{date}}\nVenue: {{venue}}\nApplication deadline: {{deadline}}\n\nPlease report in formal attire with your DKTE Student ID card.\n\nTraining & Placement Cell, DKTE",
+    body: "Dear students,\n\nYou are eligible to participate in the campus recruitment drive by {{company}} for {{role}} ({{ctc}}).\n\nSchedule: {{date}}\nVenue: {{venue}}\nApplication deadline: {{deadline}}\n\nPlease report in formal attire with your DKTE Student ID card.\n\nTraining & Placement Cell, DKTE",
   };
 }
 
-export default function EmailOutreachCard({ drive, eligibleCount = 0 }) {
+export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevision = 0 }) {
   const savingRef = useRef(false);
   const initialDefaults = buildDefaults(drive);
 
@@ -259,7 +259,7 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0 }) {
           Save template here, then open each prepared batch in Gmail.
         </span>
       </div>
-      <GmailDraftPanel drive={drive} subject={subject} body={body} isEditing={isEditing || isSaving || !loaded} />
+      <GmailDraftPanel drive={drive} rosterRevision={rosterRevision} subject={subject} body={body} isEditing={isEditing || isSaving || !loaded} />
     </section>
   );
 }

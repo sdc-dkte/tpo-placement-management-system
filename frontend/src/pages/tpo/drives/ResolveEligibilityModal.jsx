@@ -1,6 +1,7 @@
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
 import { useEffect, useRef, useState } from "react";
 import { getDepartmentsApi, getStudentByIdApi, updateStudentApi } from "../../../api/students";
+import { getStudentOfficialSelectionApi } from "../../../api/drives";
 
 export default function ResolveEligibilityModal({ student, onClose, onSaved, onEditCriteria, onReviewSelection }) {
   const ref = useRef(null);
@@ -16,14 +17,14 @@ export default function ResolveEligibilityModal({ student, onClose, onSaved, onE
     ref.current?.showModal();
     let active = true;
     setError(null); setRecord(null); setVerified(false);
-    Promise.all([getStudentByIdApi(student.studentId), getDepartmentsApi()]).then(([res, dept]) => {
+    Promise.all([getStudentByIdApi(student.studentId), getDepartmentsApi(), getStudentOfficialSelectionApi(student.PRN)]).then(([res, dept, selection]) => {
       if (!active) return;
-      const current = res.data;
+      const current = { ...res.data, selection };
       setRecord(current); setDepartments(dept.data);
       setFields({ CGPA: current.CGPA ?? "", tenthPercentage: current.tenthPercentage ?? "", twelfthPercentage: current.twelfthPercentage ?? "", diplomaPercentage: current.diplomaPercentage ?? "", activeBacklogs: current.activeBacklogs, graduationYear: current.graduationYear, departmentId: current.department.id, academicPathway: current.academicPathway });
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [student.studentId, retry]);
+  }, [student.studentId, student.PRN, retry]);
   const { markDirty, requestClose: close, confirmLeave } = useUnsavedClose(onClose, busyRef);
   const save = async e => {
     e.preventDefault();
@@ -50,7 +51,7 @@ export default function ResolveEligibilityModal({ student, onClose, onSaved, onE
         <label>Department<select value={fields.departmentId} onChange={e => { setFields(prev => ({ ...prev, departmentId: e.target.value })); setVerified(false); }} className="block border rounded p-2 w-full">{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Academic pathway<select value={fields.academicPathway} onChange={e => { setFields(prev => ({ ...prev, academicPathway: e.target.value })); setVerified(false); }} className="block border rounded p-2 w-full"><option value="HSC">12th / HSC</option><option value="DIPLOMA">Diploma</option></select></label>
       </fieldset>
-      {record.selection && <div className="p-3 bg-slate-100 text-xs"><p>This student has an official selection. The current backend does not support granting a participation exception or correcting this record here. These capabilities are requirements for the backend team.</p><button type="button" disabled={busy} onClick={() => { if (confirmLeave()) onReviewSelection(record.selection.driveId); }} className="underline mt-2">Review official selection</button></div>}
+      {record.selection && <div className="p-3 bg-slate-100 text-xs"><p>This student has an official selection. Use the roster's participation exception action to approve participation for this drive, or review the original drive to correct an erroneous selection.</p><button type="button" disabled={busy} onClick={() => { if (confirmLeave()) onReviewSelection(record.selection.driveId); }} className="underline mt-2">Review official selection</button></div>}
       <p className="text-xs">If the recruiter changed the cutoff or permitted branches/years, update the drive criteria instead. That affects every student in this drive.</p>
       <button type="button" disabled={busy} onClick={() => { if (confirmLeave()) onEditCriteria(); }} className="underline text-xs">Edit criteria for the entire drive</button>
       <label className="flex gap-2 text-xs"><input type="checkbox" checked={verified} disabled={busy} onChange={e => setVerified(e.target.checked)} required />I verified these student details against the academic records.</label>
