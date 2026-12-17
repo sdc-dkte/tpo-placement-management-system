@@ -84,6 +84,7 @@ export default function TpoDriveDetailPage() {
     setError(null);
     setRefreshing(false);
     setRosterError(null);
+    setIsUpdatingStatus(false);
     setEligibilityTarget(null); setExceptionTarget(null); setCorrectionTarget(null);
     setIsBulkPrnOpen(false); setEditingDrive(false); setFeedback(null);
 
@@ -146,23 +147,27 @@ export default function TpoDriveDetailPage() {
   };
 
   const handleStatusChange = async (newStatus) => {
-    if (!drive || isUpdatingStatus) return;
+    if (!drive || isUpdatingStatus || String(drive.id) !== String(activeDriveId.current)) return;
     if (
       newStatus === "CANCELLED" &&
       !window.confirm("Cancel this recruitment drive? Cancelled drives cannot be reopened.")
     ) {
       return;
     }
+    const requestedDriveId = drive.id;
+    const generation = driveGeneration.current;
+    const isCurrent = () => generation === driveGeneration.current;
     setIsUpdatingStatus(true);
     setFeedback(null);
     try {
-      await updateDriveStatusApi(drive.id, newStatus);
-      setDrive((prev) => ({ ...prev, status: newStatus }));
+      await updateDriveStatusApi(requestedDriveId, newStatus);
+      if (!isCurrent()) return;
+      setDrive((prev) => isCurrent() && String(prev?.id) === String(requestedDriveId) ? { ...prev, status: newStatus } : prev);
       setFeedback({ type: "success", text: `Drive status updated to ${newStatus}.` });
     } catch (err) {
-      setFeedback({ type: "error", text: err.message || "Cannot update drive status." });
+      if (isCurrent()) setFeedback({ type: "error", text: err.message || "Cannot update drive status." });
     } finally {
-      setIsUpdatingStatus(false);
+      if (isCurrent()) setIsUpdatingStatus(false);
     }
   };
 
@@ -258,7 +263,8 @@ export default function TpoDriveDetailPage() {
         `CGPA ≥ ${criteria.minimumCGPA ?? 0}`,
         `${criteria.maximumBacklogs ?? 0} Backlogs`,
         `10th ≥ ${criteria.minimumTenth ?? 0}%`,
-        criteria.minimumTwelfth != null ? `12th/Dip ≥ ${criteria.minimumTwelfth}%` : null,
+        criteria.minimumTwelfth != null ? `12th ≥ ${criteria.minimumTwelfth}%` : null,
+        criteria.minimumDiplomaPercentage != null ? `Diploma ≥ ${criteria.minimumDiplomaPercentage}%` : null,
         deptCodes || null,
         criteria.allowPreviousPlacement === false ? "Clause 4.2 Locked" : "Open to Placed",
       ]

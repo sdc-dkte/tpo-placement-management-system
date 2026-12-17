@@ -166,7 +166,8 @@ export default function StudentDrivesPage() {
                       <div className="text-[11px] text-gray-600 pt-1 border-t border-gray-200 space-y-0.5">
                         <div>
                           CGPA ≥ {criteria.minimumCGPA ?? 0} • Max {criteria.maximumBacklogs ?? 0} Backlogs • 10th ≥ {criteria.minimumTenth ?? 0}%
-                          {criteria.minimumTwelfth != null ? ` • 12th/Dip ≥ ${criteria.minimumTwelfth}%` : ""}
+                          {criteria.minimumTwelfth != null ? ` • 12th ≥ ${criteria.minimumTwelfth}%` : ""}
+                          {criteria.minimumDiplomaPercentage != null ? ` • Diploma ≥ ${criteria.minimumDiplomaPercentage}%` : ""}
                         </div>
                         {drive.eligibleDepartments?.length > 0 && (
                           <div className="text-gray-500">
