@@ -801,8 +801,7 @@ async function previewSelections(req, res) {
         studentForEligibility,
         drive.eligibilityCriteria,
         eligibleBranchIds,
-        eligibleYears,
-        drive
+        eligibleYears
       );
 
       if (!evaluation.isEligible) {
