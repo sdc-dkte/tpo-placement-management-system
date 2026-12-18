@@ -5,8 +5,12 @@ const router = express.Router();
 const auth = require("../middleware/auth.middleware");
 const allowRoles = require("../middleware/role.middleware");
 const c = require("../controllers/selection.controller");
+
 // Bulk selection — TPO only
 router.post("/bulk", auth, allowRoles("TPO"), c.bulkCreateSelections);
+
+// Selection preview — TPO only (no database writes)
+router.post("/preview", auth, allowRoles("TPO"), c.previewSelections);
 
 // Existing routes
 router.post("/", auth, allowRoles("TPO"), c.createSelection);

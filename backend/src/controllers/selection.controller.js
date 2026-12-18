@@ -1,6 +1,10 @@
 const prisma = require("../prismaClient");
 const { createOfficialSelection } = require("../services/selection.service");
 
+const {
+  evaluateStudentEligibility
+} = require("../services/eligibility.service");
+
 // V1 is a direct-selection workflow: the TPO verifies the outcome outside the portal and records it here.
 // Nothing in this file reads or writes DriveParticipation or PlacementStatusHistory.
 
@@ -570,6 +574,287 @@ async function bulkCreateSelections(req, res) {
   }
 }
 
+async function previewSelections(req, res) {
+  try {
+    const driveId = validId(req.body?.driveId)
+      ? Number(req.body.driveId)
+      : NaN;
+
+    const packageLPA = parsePackageLPA(req.body?.packageLPA);
+    const prns = req.body?.prns;
+
+    // 1. Validate driveId
+    if (!validId(driveId)) {
+      return error(res, 400, "VALIDATION_ERROR",
+        "driveId must be a positive integer.");
+    }
+
+    // 2. Validate packageLPA
+    if (packageLPA === null) {
+      return error(res, 400, "VALIDATION_ERROR",
+        "packageLPA must be a positive number.");
+    }
+
+    // 3. Validate PRN array
+    if (!Array.isArray(prns) || prns.length === 0) {
+      return error(res, 400, "VALIDATION_ERROR",
+        "prns must be a non-empty array.");
+    }
+
+    // 4. Enforce maximum bulk size
+    if (prns.length > MAX_BULK_SIZE) {
+      return error(res, 400, "VALIDATION_ERROR",
+        `A maximum of ${MAX_BULK_SIZE} PRNs is allowed.`);
+    }
+
+    // 5. Validate PRN types
+    if (!prns.every(prn => typeof prn === "string")) {
+      return error(res, 400, "VALIDATION_ERROR",
+        "Every PRN must be a string.");
+    }
+
+    // 6. Fetch drive and eligibility configuration
+    const drive = await prisma.placementDrive.findUnique({
+      where: { id: driveId },
+      include: {
+        eligibilityCriteria: true,
+        eligibleBranches: {
+          select: { departmentId: true },
+        },
+        eligibleYears: {
+          select: { graduationYear: true },
+        },
+        company: {
+          select: { id: true, isActive: true },
+        },
+        jobRole: {
+          select: { id: true, companyId: true },
+        },
+      },
+    });
+
+    // 7. Drive must exist
+    if (!drive) {
+      return error(res, 404, "DRIVE_NOT_FOUND",
+        "Placement drive not found.");
+    }
+
+    // 8. Cancelled drives cannot be used
+    if (drive.status === "CANCELLED") {
+      return error(res, 422, "DRIVE_CLOSED",
+        "Cannot preview selections for a cancelled drive.");
+    }
+
+    // 9. Company must be active
+    if (!drive.company?.isActive) {
+      return error(res, 422, "COMPANY_INACTIVE",
+        "The company associated with this drive is inactive.");
+    }
+
+    // 10. Validate job role relationship
+    if (
+      !drive.jobRole ||
+      drive.jobRole.companyId !== drive.company.id
+    ) {
+      return error(res, 422, "JOB_ROLE_COMPANY_MISMATCH",
+        "The job role does not belong to the drive's company.");
+    }
+
+    // 11. Prepare result collections
+    const results = [];
+    const seenPRNs = new Set();
+
+    // 12. Normalize and collect unique valid PRNs
+    const uniquePRNs = [
+      ...new Set(
+        prns
+          .map(prn => prn.trim().toUpperCase())
+          .filter(prn => PRN_REGEX.test(prn))
+      ),
+    ];
+
+    // 13. Fetch all requested students in one database query
+    const students = await prisma.student.findMany({
+      where: {
+        PRN: {
+          in: uniquePRNs,
+        },
+      },
+      include: {
+        user: {
+          select: {
+            isActive: true,
+          },
+        },
+        selections: {
+          where: {
+            isVoided: false,
+          },
+          select: {
+            id: true,
+            driveId: true,
+            status: true,
+            isVoided: true,
+          },
+        },
+      },
+    });
+
+    // 14. Create PRN-to-student lookup map
+    const studentsByPRN = new Map(
+      students.map(student => [student.PRN, student])
+    );
+
+    // 15. Prepare eligibility inputs once
+    const eligibleBranchIds = drive.eligibleBranches.map(
+      branch => branch.departmentId
+    );
+
+    const eligibleYears = drive.eligibleYears.map(
+      year => year.graduationYear
+    );
+
+    // 16. Process each PRN independently
+    for (const rawPRN of prns) {
+      const prn = rawPRN.trim().toUpperCase();
+
+      // Invalid PRN format
+      if (!PRN_REGEX.test(prn)) {
+        results.push({
+          prn: rawPRN,
+          outcome: "BLOCKED",
+          reason: "INVALID_PRN_FORMAT",
+          message: "PRN format is invalid.",
+        });
+        continue;
+      }
+
+      // Duplicate PRN in request
+      if (seenPRNs.has(prn)) {
+        results.push({
+          prn,
+          outcome: "SKIPPED",
+          reason: "DUPLICATE_IN_REQUEST",
+          message: "This PRN was already included in the request.",
+        });
+        continue;
+      }
+
+      seenPRNs.add(prn);
+
+      // 17. Retrieve student from lookup map
+      const student = studentsByPRN.get(prn);
+
+      // Student does not exist
+      if (!student) {
+        results.push({
+          prn,
+          outcome: "BLOCKED",
+          reason: "STUDENT_NOT_FOUND",
+          message: "No student found with this PRN.",
+        });
+        continue;
+      }
+
+      // 18. Student must be active
+      if (!student.user?.isActive) {
+        results.push({
+          prn,
+          outcome: "BLOCKED",
+          reason: "STUDENT_INACTIVE",
+          message: "Student account is inactive.",
+        });
+        continue;
+      }
+
+      // 19. Check existing active selection
+      const existingSelection = student.selections[0];
+
+      if (existingSelection && existingSelection.driveId === driveId) {
+        results.push({
+          prn,
+          outcome: "SKIPPED",
+          reason: "ALREADY_SELECTED_SAME_DRIVE",
+          message: "Student is already selected for this drive.",
+        });
+        continue;
+      }
+
+      if (existingSelection && existingSelection.driveId !== driveId) {
+        results.push({
+          prn,
+          outcome: "BLOCKED",
+          reason: "ALREADY_SELECTED_OTHER_DRIVE",
+          message: "Student already has an active selection for another drive.",
+        });
+        continue;
+      }
+
+      // 20. Ignore voided historical selections
+      const studentForEligibility = {
+        ...student,
+        selection: null,
+      };
+
+      // 21. Evaluate eligibility
+      const evaluation = evaluateStudentEligibility(
+        studentForEligibility,
+        drive.eligibilityCriteria,
+        eligibleBranchIds,
+        eligibleYears
+      );
+
+      if (!evaluation.isEligible) {
+        results.push({
+          prn,
+          outcome: "BLOCKED",
+          reason: "NOT_ELIGIBLE",
+          reasons: evaluation.reasons,
+          message: "Student does not meet the drive eligibility criteria.",
+        });
+        continue;
+      }
+
+      // 22. Student is eligible
+      results.push({
+        prn,
+        outcome: "READY",
+        reason: "ELIGIBLE",
+        message: "Student is eligible for selection.",
+      });
+    }
+
+    // 23. Calculate summary
+    const summary = {
+      total: results.length,
+      ready: results.filter(result => result.outcome === "READY").length,
+      blocked: results.filter(result => result.outcome === "BLOCKED").length,
+      skipped: results.filter(result => result.outcome === "SKIPPED").length,
+    };
+
+    // 24. Return preview without database writes
+    return res.status(200).json({
+      success: true,
+      message: "Selection preview completed.",
+      data: {
+        driveId,
+        packageLPA,
+        summary,
+        results,
+      },
+    });
+
+  } catch (err) {
+    console.error("Selection preview error:", err);
+
+    return error(
+      res,
+      500,
+      "INTERNAL_ERROR",
+      "An unexpected error occurred while previewing selections."
+    );
+  }
+}
 
 async function listSelections(req, res) {
   try {
@@ -1463,6 +1748,7 @@ async function correctSelection(req, res) {
 module.exports = {
   createSelection,
   bulkCreateSelections,
+  previewSelections,
   listSelections,
   getSelection,
   updateSelectionStatus,
