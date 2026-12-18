@@ -79,6 +79,12 @@ export const bulkCreateSelectionsApi = ({ driveId, packageLPA, prns }) =>
     body: { driveId: Number(driveId), packageLPA: Number(packageLPA), prns },
   });
 
+export const previewSelectionsApi = ({ driveId, packageLPA, prns }) =>
+  apiClient("/selections/preview", {
+    method: "POST",
+    body: { driveId: Number(driveId), packageLPA: Number(packageLPA), prns },
+  });
+
 export const getDriveSelectionsApi = (driveId) =>
   collectPages(page => apiClient(`/selections?driveId=${driveId}&limit=100&page=${page}`));
 export const getAllSelectionsApi = () =>

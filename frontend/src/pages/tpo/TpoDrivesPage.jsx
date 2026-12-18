@@ -17,6 +17,7 @@ import {
 import { ConsolePageHeader, ConsoleButton, ConsoleMetrics, ConsoleFilterTabs, ConsoleSearch } from "../../components/console/ConsoleUI";
 import Pagination from "./student-directory/Pagination";
 import CreateDriveModal from "./drives/CreateDriveModal";
+import BulkPrnPasteModal from "./drives/BulkPrnPasteModal";
 
 const STATUS_TABS = [
   { key: "all", label: "All Drives" },
@@ -44,6 +45,7 @@ export default function TpoDrivesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [ctcRange, setCtcRange] = useState("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isSelectionModalOpen, setIsSelectionModalOpen] = useState(false);
 
   const loadDrives = useCallback(async () => {
     setIsLoading(true);
@@ -124,6 +126,7 @@ export default function TpoDrivesPage() {
     <main className="console-page">
       <ConsolePageHeader title="Placement drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, student eligibility and official selections." busy={isLoading} actions={<>
         <ConsoleButton onClick={loadDrives} disabled={isLoading}>Refresh drives</ConsoleButton>
+        <ConsoleButton disabled={isLoading || !drives.some(drive => drive.status !== "CANCELLED")} onClick={() => setIsSelectionModalOpen(true)}>Preview selections</ConsoleButton>
         <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}><Plus className="h-4 w-4" />Create drive</ConsoleButton>
       </>} />
       {error && (
@@ -283,6 +286,8 @@ export default function TpoDrivesPage() {
       </section>
 
       <Pagination currentPage={safePage} totalPages={totalPages} totalItems={filteredDrives.length} pageSize={pageSize} onPageChange={setCurrentPage} recordLabel="drives" />
+
+      {isSelectionModalOpen && <BulkPrnPasteModal isOpen onClose={() => setIsSelectionModalOpen(false)} drives={drives} onSaved={loadDrives} />}
 
       <CreateDriveModal
         isOpen={isCreateModalOpen}

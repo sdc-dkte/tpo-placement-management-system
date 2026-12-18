@@ -1,121 +1,146 @@
 import { useEffect, useRef, useState } from "react";
-import { getAllEligibleStudentsForDriveApi, getDriveSelectionsApi } from "../../../api/drives";
-import { reviewSelectionRoster } from "../../../utils/selectionReview";
+import { bulkCreateSelectionsApi, previewSelectionsApi } from "../../../api/drives";
 import { getDeptLabel } from "../../../utils/drives";
+import { recordSelectionBatches } from "../../../utils/selectionImport";
+import { MAX_PREVIEW_PRNS, parseSelectionPrns, parsePrnUpload, selectionPreviewKey, validateSelectionPreview, readySelectionEntries } from "../../../utils/selectionPreview";
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
+import { ConsoleButton } from "../../../components/console/ConsoleUI";
 
-export default function BulkPrnPasteModal({ isOpen, onClose, drive, eligibleStudents = [], onConfirmPlacements }) {
+const OUTCOME_STYLE = {
+  READY: "bg-green-100 text-green-800",
+  BLOCKED: "bg-red-100 text-red-800",
+  SKIPPED: "bg-slate-100 text-slate-700",
+};
+
+export default function BulkPrnPasteModal({ isOpen, onClose, drive, drives = [], eligibleStudents = [], onConfirmPlacements, onSaved }) {
   const dialogRef = useRef(null);
   const busyRef = useRef(false);
+  const requestState = useRef({ revision: 0 }).current;
   const { markDirty, resetDirty, requestClose: close } = useUnsavedClose(onClose, busyRef);
+  const [driveId, setDriveId] = useState(String(drive?.id || ""));
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [packageLPA, setPackageLPA] = useState(String(drive?.packageLPA || ""));
-  const [rows, setRows] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [result, setResult] = useState(null);
-  const prns = [...new Set(input.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
-  const duplicates = input.split(/[\s,;]+/).filter(Boolean).length - prns.length;
-  const ready = (rows || []).filter(r => r.status === "READY" && r.include);
-  const validAmounts = ready.every(r => Number.isFinite(Number(r.packageLPA)) && Number(r.packageLPA) > 0);
+  const options = drives.length ? drives : drive ? [drive] : [];
+  const selectedDrive = options.find(item => String(item.id) === driveId);
+  const prns = parseSelectionPrns(input);
+  const request = { driveId: Number(driveId), packageLPA: Number(packageLPA), prns };
+  const key = selectionPreviewKey(request);
+  const currentPreview = preview?.key === key ? preview.data : null;
+  const valid = selectedDrive && selectedDrive.status !== "CANCELLED" && Number.isFinite(request.packageLPA) && request.packageLPA > 0 && prns.length > 0 && prns.length <= MAX_PREVIEW_PRNS;
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!isOpen || !dialog) return;
     const opener = document.activeElement;
-    if (!dialog.open) dialog.showModal();
+    dialog.showModal();
+    dialog.querySelector("h2")?.focus({ preventScroll: true });
     return () => {
+      requestState.revision++;
       if (dialog.open) dialog.close();
       if (opener?.isConnected) opener.focus();
     };
-  }, [isOpen]);
+  }, [isOpen, requestState]);
 
-  const changeInput = value => {
-    setInput(value);
-    setRows(null);
-    setAcknowledged(false);
-    setResult(null);
-    if (value.trim()) markDirty();
-    else if (packageLPA === String(drive?.packageLPA || "")) resetDirty();
+  const invalidate = () => {
+    requestState.revision++;
+    setPreview(null); setAcknowledged(false); setResult(null); setError(null); markDirty();
   };
-  const goBack = () => {
-    if (busyRef.current) return;
-    const hasAdjustedCtc = (rows || []).some(r => String(r.packageLPA) !== String(packageLPA));
-    if (hasAdjustedCtc && !window.confirm("Going back will discard your adjusted per-student CTCs. Continue?")) return;
-    setRows(null);
-    setAcknowledged(false);
-  };
-  const review = async () => {
-    if (busyRef.current || !prns.length) return;
-    busyRef.current = true;
-    setBusy(true); setError(null); setRows(null); setAcknowledged(false); setResult(null);
+  const changeInput = value => { invalidate(); setInput(value); };
+  const upload = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || busyRef.current) return;
+    invalidate();
+    if (!/\.(csv|txt)$/i.test(file.name) || file.size > 256 * 1024) {
+      setError("Choose a CSV or TXT file up to 256 KB containing PRNs only (optional PRN header)."); return;
+    }
+    const version = requestState.revision;
+    busyRef.current = true; setBusy(true); setProgress("Reading PRNs…");
     try {
-      setProgress("Refreshing the drive roster and existing selections…");
-      const [roster, selections] = await Promise.all([
-        getAllEligibleStudentsForDriveApi(drive.id, { statusFilter: "all" }),
-        getDriveSelectionsApi(drive.id),
-      ]);
-      const checked = reviewSelectionRoster(prns, roster.data || [], selections.data || []);
-      setRows(checked.map(row => ({ ...row, include: row.status === "READY", packageLPA })));
-    } catch (err) { setError(err.message || "Could not review students. Retry."); }
+      const uploaded = parsePrnUpload(await file.text());
+      if (version === requestState.revision) setInput(uploaded.join("\n"));
+    } catch { if (version === requestState.revision) setError("The file could not be read. Choose it again."); }
     finally { busyRef.current = false; setBusy(false); setProgress(""); }
   };
-  const confirm = async () => {
-    if (busyRef.current || !ready.length || !validAmounts || !acknowledged) return;
-    busyRef.current = true; setBusy(true); setError(null);
+  const review = async () => {
+    if (busyRef.current || !valid) return;
+    const version = ++requestState.revision;
+    busyRef.current = true; setBusy(true); setError(null); setPreview(null); setResult(null); setAcknowledged(false);
+    setProgress("Checking selections…");
     try {
-      const summary = await onConfirmPlacements({ entries: ready.map(r => ({ prn: r.prn, packageLPA: Number(r.packageLPA) })), onProgress: (done, total) => setProgress(`Processed ${done} of ${total} students…`) });
+      const response = await previewSelectionsApi(request);
+      const data = validateSelectionPreview(response.data, request);
+      if (version === requestState.revision) setPreview({ key, data });
+    } catch (err) {
+      if (version === requestState.revision) setError([404, 405].includes(err.status) ? "Selection preview is unavailable on this server. Your selections have not been saved." : err.message || "Could not preview selections. Try again.");
+    } finally { busyRef.current = false; setBusy(false); setProgress(""); }
+  };
+  const confirm = async () => {
+    if (busyRef.current || !valid || !currentPreview || !acknowledged) return;
+    const entries = readySelectionEntries(currentPreview, request);
+    if (!entries.length) return;
+    busyRef.current = true; setBusy(true); setError(null); setProgress("Saving selections…");
+    setPreview(null); setAcknowledged(false);
+    try {
+      const onProgress = (done, total) => setProgress(`Processed ${done} of ${total} students…`);
+      const summary = onConfirmPlacements
+        ? await onConfirmPlacements({ driveId: request.driveId, entries, onProgress })
+        : await recordSelectionBatches(entries, batch => bulkCreateSelectionsApi({ driveId: request.driveId, ...batch }), onProgress);
       setResult(summary);
-      // Preserve the full result until dismissed; only unresolved PRNs remain for a new review.
-      const remaining = summary.results.filter(r => !["SUCCESS", "SKIPPED"].includes(r.status)).map(r => r.prn);
-      setInput(remaining.join("\n")); setRows(null); setAcknowledged(false);
-      if (remaining.length === 0) resetDirty();
-    } catch (err) { setError(`${err.message} Review students again before retrying.`); setRows(null); }
+      setInput(summary.results.filter(row => !["SUCCESS", "SKIPPED"].includes(row.status)).map(row => row.prn).join("\n"));
+      resetDirty();
+      try { await onSaved?.(); }
+      catch { setError("Results are shown below, but the drive list could not refresh. Refresh it before continuing."); }
+    } catch (err) { setError(`${err.message} Some selections may have been saved. Preview again before retrying.`); }
     finally { busyRef.current = false; setBusy(false); setProgress(""); }
   };
   if (!isOpen) return null;
-  const candidates = eligibleStudents.filter(s => `${s.PRN || s.prn} ${s.name || s.user?.name} ${getDeptLabel(s)}`.toLowerCase().includes(search.toLowerCase()));
-  return (
-    <dialog ref={dialogRef} aria-labelledby="selection-title" onCancel={e => { e.preventDefault(); close(); }} className="console-dialog console-form m-auto p-0 rounded border bg-white w-[850px] max-w-[95vw]">
-      <div className="p-5 border-b flex items-start justify-between gap-3">
-        <div><h2 id="selection-title" className="font-bold">Record recruiter selections</h2><p className="text-xs text-gray-600 mt-1">For final recruiter outcomes verified by the TPO. This does not record shortlisting or attendance.</p></div>
-        <button aria-label="Close" disabled={busy} onClick={close}>✕</button>
-      </div>
-      <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto text-sm">
-        {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}
-        {result && <div role="status" className="p-3 bg-slate-100 space-y-2">
-          <p>{result.successful} recorded; {result.skipped} skipped (existing selection); {result.failed} blocked; {result.unresolved || 0} unconfirmed/not submitted.</p>
-          <ul>{result.results.filter(r => r.status !== "SUCCESS").map(r => <li key={r.prn}><strong>{r.prn}</strong>: {r.message}{r.reasons?.length ? ` ${r.reasons.join(" ")}` : ""}</li>)}</ul>
-          <p>Successful records are saved. Review the remaining PRNs before retrying.</p>
-        </div>}
-        {!rows && <>
-          <label className="block">Find eligible students<input aria-label="Find eligible students" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Search name, PRN or department" className="block w-full border rounded p-2 mt-1" /></label>
-          <div className="max-h-44 overflow-y-auto border rounded divide-y">
-            {candidates.map(s => { const prn = s.PRN || s.prn; return <label key={prn} className="flex gap-2 p-2"><input type="checkbox" disabled={busy} checked={prns.includes(prn.toUpperCase())} onChange={e => changeInput(e.target.checked ? [...prns, prn].join("\n") : prns.filter(p => p !== prn.toUpperCase()).join("\n"))} /><span><strong>{s.name || s.user?.name}</strong> · {prn} · {getDeptLabel(s)}</span></label>; })}
-            {!candidates.length && <p className="p-3 text-gray-500">No matching eligible students. Paste a PRN below to check the latest roster.</p>}
-          </div>
-          <label className="block">Or paste PRNs<textarea aria-label="Candidate PRNs" disabled={busy} rows={3} value={input} onChange={e => changeInput(e.target.value)} placeholder="Separate PRNs with commas, spaces or new lines" className="block w-full border rounded p-2 mt-1 font-mono" /></label>
-          <p>{prns.length} unique PRNs{duplicates > 0 ? `; ${duplicates} duplicates removed` : ""}. Lists over 100 are processed in batches.</p>
-          <label className="block">Default confirmed CTC (₹ LPA)<input type="number" min="0.01" step="0.01" disabled={busy} value={packageLPA} onChange={e => { markDirty(); setPackageLPA(e.target.value); }} className="block border rounded p-2 mt-1" /></label>
-        </>}
-        {rows && <>
-          <p>{ready.length} selected for recording. This is an advisory review of the latest roster. Backend eligibility is checked when saving.</p>
-          <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr><th>Include</th><th>Student</th><th>Validation</th><th>CTC (₹ LPA)</th></tr></thead><tbody>
-            {rows.map((row, index) => <tr key={row.prn} className="border-t"><td className="p-2"><input aria-label={`Include ${row.prn}`} type="checkbox" disabled={busy || row.status !== "READY"} checked={row.include} onChange={e => { markDirty(); setRows(prev => prev.map((r, i) => i === index ? { ...r, include: e.target.checked } : r)); }} /></td><td className="p-2"><strong>{row.name || "Unknown student"}</strong><div className="font-mono">{row.prn}</div><div>{row.department}</div></td><td className="p-2">{row.message}</td><td className="p-2">{row.status === "READY" && <input aria-label={`CTC for ${row.prn}`} type="number" min="0.01" step="0.01" disabled={busy} value={row.packageLPA} onChange={e => { markDirty(); setRows(prev => prev.map((r, i) => i === index ? { ...r, packageLPA: e.target.value } : r)); }} className="border p-2 w-24" />}</td></tr>)}
-          </tbody></table></div>
-          <label className="flex gap-2 p-3 bg-amber-50 text-amber-950"><input type="checkbox" checked={acknowledged} disabled={busy} onChange={e => setAcknowledged(e.target.checked)} /><span>I verified these final recruiter selections and CTCs. Each student can have one active official selection. Declined offers remain on record; use Correct selection only for erroneous entries. Participation exceptions do not permit a second official selection.</span></label>
-        </>}
-        {busy && <p role="status">{progress || "Saving…"} Keep this dialog open.</p>}
-      </div>
-      <div className="p-5 border-t flex justify-between gap-3 text-sm">
-        <button disabled={busy} onClick={close} className="console-button console-button-secondary">Close</button>
-        <div className="flex gap-3">{rows && <button disabled={busy} onClick={goBack}>Back</button>}
-          {rows ? <button disabled={busy || !ready.length || !validAmounts || !acknowledged} onClick={confirm} className="console-button console-button-primary">Record {ready.length} selections</button> : <button disabled={busy || !prns.length || !Number.isFinite(Number(packageLPA)) || Number(packageLPA) <= 0} onClick={review} className="console-button console-button-primary">Review {prns.length} students</button>}
+  const candidates = String(drive?.id) === driveId ? eligibleStudents.filter(student => `${student.PRN || student.prn} ${student.name || student.user?.name} ${getDeptLabel(student)}`.toLowerCase().includes(search.toLowerCase())) : [];
+  return <dialog ref={dialogRef} aria-labelledby="selection-title" onCancel={event => { event.preventDefault(); close(); }} className="console-dialog console-form m-auto p-0 rounded border bg-white w-[900px] max-w-[95vw] max-h-[95vh] flex-col">
+    <div className="p-5 border-b flex items-start justify-between gap-3">
+      <div><h2 id="selection-title" tabIndex={-1}>Preview recruiter selections</h2><p className="text-xs text-gray-600 mt-1">Review eligibility before saving official recruiter outcomes.</p></div>
+      <button type="button" aria-label="Close selection preview" disabled={busy} onClick={close}>✕</button>
+    </div>
+    <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-sm">
+      {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}
+      {result && <div role="status" className="p-3 bg-slate-100 space-y-2">
+        <p>{result.successful} saved; {result.skipped} skipped; {result.failed} failed; {result.unresolved || 0} unconfirmed/not submitted.</p>
+        <ul>{result.results.map((row, index) => <li key={`${row.prn}-${index}`}><strong>{row.prn}</strong>: {row.status}{row.message ? ` — ${row.message}` : ""}{row.reasons?.length ? ` ${row.reasons.join(" ")}` : ""}</li>)}</ul>
+        <p>Review the remaining PRNs with a fresh preview before retrying.</p>
+      </div>}
+      <fieldset disabled={busy} className="space-y-4">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label>Placement drive<select aria-label="Placement drive" value={driveId} onChange={event => { invalidate(); setDriveId(event.target.value); setSearch(""); const next = options.find(item => String(item.id) === event.target.value); setPackageLPA(String(next?.packageLPA || "")); }} className="block w-full border rounded p-2 mt-1"><option value="">Choose a drive</option>{options.map(item => <option key={item.id} value={item.id} disabled={item.status === "CANCELLED"}>{item.title}{item.status === "CANCELLED" ? " (Cancelled)" : ""}</option>)}</select></label>
+          <label>Confirmed package (₹ LPA)<input aria-label="Confirmed package (LPA)" type="number" min="0.01" step="0.01" value={packageLPA} onChange={event => { invalidate(); setPackageLPA(event.target.value); }} className="block w-full border rounded p-2 mt-1" /></label>
         </div>
-      </div>
-    </dialog>
-  );
+        {!!eligibleStudents.length && String(drive?.id) === driveId && <>
+          <label className="block">Find eligible students<input value={search} onChange={event => setSearch(event.target.value)} className="block w-full border rounded p-2 mt-1" placeholder="Search name, PRN or department" /></label>
+          <div className="max-h-40 overflow-y-auto border rounded divide-y">{candidates.map(student => { const prn = (student.PRN || student.prn).toUpperCase(); return <label key={prn} className="flex gap-2 p-2"><input type="checkbox" checked={prns.includes(prn)} onChange={event => changeInput(event.target.checked ? [...prns, prn].join("\n") : prns.filter(value => value !== prn).join("\n"))} /><span>{student.name || student.user?.name} · {prn} · {getDeptLabel(student)}</span></label>; })}</div>
+        </>}
+        <label className="block">Student PRNs<textarea aria-label="Candidate PRNs" rows={3} value={input} onChange={event => changeInput(event.target.value)} placeholder="Separate PRNs with commas, spaces or new lines" className="block w-full border rounded p-2 mt-1 font-mono" /></label>
+        <label className="block">Upload PRNs (CSV or TXT)<input type="file" accept=".csv,.txt" onChange={upload} className="block w-full mt-1" /><span className="text-xs text-gray-500">PRNs only, with an optional PRN header. Upload replaces the list above.</span></label>
+      </fieldset>
+      <p className="tabular-nums">{prns.length} entries · Maximum {MAX_PREVIEW_PRNS} per preview. Duplicate entries are checked by the service.</p>
+      {prns.length > MAX_PREVIEW_PRNS && <p role="alert" className="text-red-800">Split this list into groups of 100 or fewer before previewing.</p>}
+      {currentPreview && <>
+        <dl aria-label="Selection preview summary" className="console-section grid grid-cols-2 sm:grid-cols-4">{[['Total students', currentPreview.summary.total], ['Ready', currentPreview.summary.ready], ['Blocked', currentPreview.summary.blocked], ['Skipped', currentPreview.summary.skipped]].map(([label, value]) => <div key={label} className="p-3"><dt className="text-xs text-gray-500">{label}</dt><dd className="text-2xl font-semibold tabular-nums">{value}</dd></div>)}</dl>
+        <div className="console-table-wrap"><table className="console-table min-w-[640px]"><thead><tr><th>PRN</th><th>Outcome</th><th>Reason</th><th>Message</th></tr></thead><tbody>{currentPreview.results.map((row, index) => <tr key={`${row.prn}-${index}`}><td className="font-mono">{row.prn}</td><td><span className={`rounded px-2 py-1 text-xs font-semibold ${OUTCOME_STYLE[row.outcome]}`}>{row.outcome}</span></td><td className="text-xs break-words">{row.reason}</td><td>{row.message}{!!row.reasons?.length && <ul className="list-disc ml-4 mt-1">{row.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>}</td></tr>)}</tbody></table></div>
+        {!currentPreview.summary.ready && <p>No students are ready to save. Review the reasons above and update the inputs before previewing again.</p>}
+        {!!currentPreview.summary.ready && <label className="flex gap-2"><input type="checkbox" checked={acknowledged} disabled={busy} onChange={event => setAcknowledged(event.target.checked)} /><span>I verified these final recruiter selections and the package. Only READY students will be saved. Each student may have one active official selection.</span></label>}
+      </>}
+      {!currentPreview && !result && <p className="text-xs text-gray-500">Preview is read-only. Changing the drive, package or PRN list requires a fresh preview. Eligibility is checked again when saving.</p>}
+      {busy && <p role="status">{progress}</p>}
+    </div>
+    <div className="p-5 border-t flex flex-wrap justify-between gap-3">
+      <ConsoleButton disabled={busy} onClick={close}>Close</ConsoleButton>
+      <div className="flex flex-wrap gap-2"><ConsoleButton disabled={busy || !valid} onClick={review}>Preview Selections</ConsoleButton><ConsoleButton variant="primary" disabled={busy || !valid || !currentPreview?.summary.ready || !acknowledged} onClick={confirm}>Confirm &amp; Save Selections</ConsoleButton></div>
+    </div>
+  </dialog>;
 }
