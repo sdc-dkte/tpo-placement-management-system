@@ -1,6 +1,10 @@
 const prisma = require("../prismaClient");
+const {
+    evaluateStudentEligibility,
+} = require("../services/eligibility.service");
 const bcrypt = require("bcrypt");
 const { Prisma } = require("@prisma/client");
+
 
 const PATHWAYS = ["HSC", "DIPLOMA"];
 
@@ -361,28 +365,32 @@ const getStudents = async (req, res) => {
 
         // Filter students by placement status
         if (status === "PLACED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: {
                         in: ["SELECTED", "OFFER_ACCEPTED"],
                     },
                 },
             };
         } else if (status === "SELECTED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "SELECTED",
                 },
             };
         } else if (status === "OFFER_ACCEPTED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "OFFER_ACCEPTED",
                 },
             };
         } else if (status === "OFFER_DECLINED") {
-            where.selection = {
-                is: {
+            where.selections = {
+                some: {
+                    isVoided: false,
                     status: "OFFER_DECLINED",
                 },
             };
@@ -391,13 +399,16 @@ const getStudents = async (req, res) => {
                 {
                     OR: [
                         {
-                            selection: {
-                                is: null,
+                            selections: {
+                                none: {
+                                    isVoided: false,
+                                },
                             },
                         },
                         {
-                            selection: {
-                                is: {
+                            selections: {
+                                some: {
+                                    isVoided: false,
                                     status: "OFFER_DECLINED",
                                 },
                             },
@@ -406,6 +417,7 @@ const getStudents = async (req, res) => {
                 },
             ];
         }
+
 
         // Search by PRN, name, or email
         if (search !== undefined) {
@@ -561,8 +573,9 @@ const getStudents = async (req, res) => {
             name: { user: { name: sortOrder } },
             PRN: { PRN: sortOrder },
             CGPA: { CGPA: sortOrder },
-            placementStatus: { selection: { status: sortOrder } },
         };
+
+        const isPlacementStatusSort = sortBy === "placementStatus";
 
         const orderBy = allowedSortFields[sortBy]
             ? [allowedSortFields[sortBy], { id: "asc" }]
@@ -600,7 +613,10 @@ const getStudents = async (req, res) => {
                         },
                     },
                     // Keep this only if selection is a single optional relation.
-                    selection: {
+                    selections: {
+                        where: {
+                            isVoided: false,
+                        },
                         select: {
                             status: true,
                             packageLPA: true,
@@ -619,8 +635,26 @@ const getStudents = async (req, res) => {
             }),
         ]);
 
+        if (isPlacementStatusSort) {
+            students.sort((a, b) => {
+                const aPlaced = a.selections.some((selection) =>
+                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+                );
+
+                const bPlaced = b.selections.some((selection) =>
+                    ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
+                );
+
+                return sortOrder === "asc"
+                    ? Number(aPlaced) - Number(bPlaced)
+                    : Number(bPlaced) - Number(aPlaced);
+            });
+        }
+
         const data = students.map((student) => {
-            const { user, selection, ...details } = student;
+            const { user, selections, ...details } = student;
+
+            const selection = selections[0] || null;
 
             return {
                 ...details,
@@ -637,7 +671,6 @@ const getStudents = async (req, res) => {
                     : null,
             };
         });
-
         return res.status(200).json({
             success: true,
             data,
@@ -1058,8 +1091,10 @@ const getStudentById = async (req, res) => {
                         name: true,
                         code: true,
                     },
-                },
-                selection: {
+                }, selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         id: true,
                         driveId: true,
@@ -1087,7 +1122,8 @@ const getStudentById = async (req, res) => {
             });
         }
 
-        const { user, ...details } = student;
+        const { user, selections, ...details } = student;
+        const selection = selections[0] || null;
 
         return res.status(200).json({
             success: true,
@@ -1095,11 +1131,11 @@ const getStudentById = async (req, res) => {
                 ...details,
                 name: user.name,
                 email: user.email,
-                placementStatus: student.selection
-                    ? student.selection.status
+                placementStatus: selection
+                    ? selection.status
                     : "NOT_SELECTED",
-                companyName: student.selection?.drive?.company?.name || null,
-                packageLPA: student.selection?.packageLPA || null,
+                companyName: selection?.drive?.company?.name || null,
+                packageLPA: selection?.packageLPA ?? null,
             },
         });
     } catch (error) {
@@ -1113,6 +1149,8 @@ const getStudentById = async (req, res) => {
 };
 
 
+// GET /api/v1/students/me
+// STUDENT: View only their own profile.
 // GET /api/v1/students/me
 // STUDENT: View only their own profile.
 const getMyProfile = async (req, res) => {
@@ -1153,7 +1191,10 @@ const getMyProfile = async (req, res) => {
                         code: true,
                     },
                 },
-                selection: {
+                selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         id: true,
                         driveId: true,
@@ -1181,7 +1222,8 @@ const getMyProfile = async (req, res) => {
             });
         }
 
-        const { user, ...details } = student;
+        const { user, selections, ...details } = student;
+        const selection = selections[0] || null;
 
         return res.status(200).json({
             success: true,
@@ -1189,11 +1231,11 @@ const getMyProfile = async (req, res) => {
                 ...details,
                 name: user.name,
                 email: user.email,
-                placementStatus: student.selection
-                    ? student.selection.status
+                placementStatus: selection
+                    ? selection.status
                     : "NOT_SELECTED",
-                companyName: student.selection?.drive?.company?.name || null,
-                packageLPA: student.selection?.packageLPA || null,
+                companyName: selection?.drive?.company?.name || null,
+                packageLPA: selection?.packageLPA ?? null,
             },
         });
     } catch (error) {
@@ -1205,7 +1247,6 @@ const getMyProfile = async (req, res) => {
         });
     }
 };
-
 
 const getMyDrives = async (req, res) => {
     try {
@@ -1231,9 +1272,18 @@ const getMyDrives = async (req, res) => {
                 twelfthPercentage: true,
                 diplomaPercentage: true,
                 activeBacklogs: true,
-                selection: {
+                selections: {
+                    where: {
+                        isVoided: false,
+                    },
                     select: {
                         status: true,
+                        isVoided: true,
+                    },
+                },
+                user: {
+                    select: {
+                        isActive: true,
                     },
                 },
             },
@@ -1301,98 +1351,45 @@ const getMyDrives = async (req, res) => {
             },
         });
 
+        const exceptions = await prisma.driveEligibilityException.findMany({
+            where: {
+                studentId: student.id,
+                driveId: {
+                    in: drives.map((drive) => drive.id),
+                },
+                isActive: true,
+            },
+            select: {
+                driveId: true,
+                reasonCode: true,
+                reasonDetails: true,
+                approvedAt: true,
+            },
+        });
+
+        const exceptionMap = new Map(
+            exceptions.map((exception) => [exception.driveId, exception])
+        );
+
         const data = drives.map((drive) => {
-            const reasons = [];
             const criteria = drive.eligibilityCriteria;
+            const exception = exceptionMap.get(drive.id);
+
+            const isAccountActive = student.user?.isActive === true;
+
+            const evaluation = evaluateStudentEligibility(
+                student,
+                criteria || {},
+                drive.eligibleBranches.map((branch) => branch.departmentId),
+                drive.eligibleYears.map((year) => year.graduationYear),
+                isAccountActive && Boolean(exception) && Boolean(criteria)
+            );
+
+            const reasons = [...evaluation.reasons];
 
             // Missing criteria should not silently make a student eligible.
             if (!criteria) {
                 reasons.push("Eligibility criteria are not configured");
-            } else {
-                if (
-                    student.CGPA === null ||
-                    student.CGPA < criteria.minimumCGPA
-                ) {
-                    reasons.push(
-                        `Minimum CGPA required: ${criteria.minimumCGPA}`
-                    );
-                }
-
-                if (
-                    student.tenthPercentage === null ||
-                    student.tenthPercentage < criteria.minimumTenth
-                ) {
-                    reasons.push(
-                        `Minimum 10th percentage required: ${criteria.minimumTenth}`
-                    );
-                }
-
-                if (student.academicPathway === "HSC") {
-                    if (
-                        criteria.minimumTwelfth !== null &&
-                        (
-                            student.twelfthPercentage === null ||
-                            student.twelfthPercentage < criteria.minimumTwelfth
-                        )
-                    ) {
-                        reasons.push(
-                            `Minimum 12th percentage required: ${criteria.minimumTwelfth}`
-                        );
-                    }
-                }
-
-                if (student.academicPathway === "DIPLOMA") {
-                    if (
-                        criteria.minimumDiplomaPercentage !== null &&
-                        (
-                            student.diplomaPercentage === null ||
-                            student.diplomaPercentage <
-                            criteria.minimumDiplomaPercentage
-                        )
-                    ) {
-                        reasons.push(
-                            `Minimum diploma percentage required: ${criteria.minimumDiplomaPercentage}`
-                        );
-                    }
-                }
-
-                if (student.activeBacklogs > criteria.maximumBacklogs) {
-                    reasons.push(
-                        `Maximum active backlogs allowed: ${criteria.maximumBacklogs}`
-                    );
-                }
-
-                const hasPreviousPlacement =
-                    student.selection !== null &&
-                    ["SELECTED", "OFFER_ACCEPTED"].includes(
-                        student.selection.status
-                    );
-
-                if (
-                    hasPreviousPlacement &&
-                    !criteria.allowPreviousPlacement
-                ) {
-                    reasons.push("Previous placement is not allowed");
-                }
-            }
-
-            // Empty branch/year lists mean no restriction.
-            if (
-                drive.eligibleBranches.length > 0 &&
-                !drive.eligibleBranches.some(
-                    (branch) => branch.departmentId === student.departmentId
-                )
-            ) {
-                reasons.push("Your department is not eligible");
-            }
-
-            if (
-                drive.eligibleYears.length > 0 &&
-                !drive.eligibleYears.some(
-                    (year) => year.graduationYear === student.graduationYear
-                )
-            ) {
-                reasons.push("Your graduation year is not eligible");
             }
 
             const participation = drive.participations[0] ?? null;
@@ -1410,8 +1407,17 @@ const getMyDrives = async (req, res) => {
                 hiringProcess: drive.hiringProcess,
 
                 eligibility: {
-                    isEligible: reasons.length === 0,
+                    isEligible: reasons.length === 0 || evaluation.isExceptionApproved,
                     reasons,
+                    failedCriteria: reasons,
+                    isExceptionApproved: evaluation.isExceptionApproved,
+                    exception: evaluation.isExceptionApproved
+                        ? {
+                            reasonCode: exception.reasonCode,
+                            reasonDetails: exception.reasonDetails,
+                            approvedAt: exception.approvedAt,
+                        }
+                        : null,
                 },
 
                 application: participation
@@ -1459,8 +1465,11 @@ const getMyPlacements = async (req, res) => {
             });
         }
 
-        const selection = await prisma.studentSelection.findUnique({
-            where: { studentId: student.id },
+        const selection = await prisma.studentSelection.findFirst({
+            where: {
+                studentId: student.id,
+                isVoided: false,
+            },
             include: {
                 drive: {
                     include: {
