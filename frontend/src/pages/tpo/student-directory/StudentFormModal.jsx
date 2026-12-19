@@ -107,7 +107,8 @@ export default function StudentFormModal({
   const handleChange = (e) => {
     dirtyRef.current = true;
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const nextValue = name === "PRN" ? value.replace(/\s+/g, "").toUpperCase() : value;
+    setFormData((prev) => ({ ...prev, [name]: nextValue }));
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: null }));
     }
@@ -172,9 +173,10 @@ export default function StudentFormModal({
     setIsSubmitting(true);
     setSubmitError(null);
 
+    const normalizedPRN = formData.PRN.replace(/\s+/g, "").toUpperCase();
     const payload = {
-      PRN: formData.PRN.trim().toUpperCase(),
-      password: formData.PRN.trim().toUpperCase(),
+      PRN: normalizedPRN,
+      password: normalizedPRN,
       name: formData.name.trim(),
       email: formData.email.trim().toLowerCase(),
       departmentId: Number(formData.departmentId),
@@ -258,7 +260,7 @@ export default function StudentFormModal({
                   name="PRN"
                   id="student-PRN"
                   aria-invalid={Boolean(errors.PRN)}
-                  aria-describedby={errors.PRN ? "student-PRN-error" : undefined}
+                  aria-describedby={errors.PRN ? "student-PRN-error" : !isEditMode ? "student-PRN-hint" : undefined}
                   disabled={isEditMode}
                   value={formData.PRN}
                   onChange={handleChange}
@@ -267,7 +269,13 @@ export default function StudentFormModal({
                     isEditMode ? "bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300" : "border-gray-300 focus:border-gray-900"
                   }`}
                 />
-                {errors.PRN && <p id="student-PRN-error" className="text-[11px] text-rose-600 mt-0.5">{errors.PRN}</p>}
+                {errors.PRN ? (
+                  <p id="student-PRN-error" className="text-[11px] text-rose-600 mt-0.5">{errors.PRN}</p>
+                ) : !isEditMode ? (
+                  <p id="student-PRN-hint" className="text-[11px] text-gray-500 mt-0.5">
+                    Initial login password is set to this uppercase PRN.
+                  </p>
+                ) : null}
               </div>
 
               <div>
