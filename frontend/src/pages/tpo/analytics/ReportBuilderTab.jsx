@@ -62,6 +62,25 @@ const TEMPLATES = [
   },
 ];
 
+/**
+ * Validate academic batch format.
+ * Expected format: YYYY-YY
+ * Example: 2026-27
+ */
+function isValidAcademicBatch(batch) {
+  if (!batch || batch === "ALL") {
+    return true;
+  }
+
+  if (!/^\d{4}-\d{2}$/.test(batch)) {
+    return false;
+  }
+
+  const [startYear, endYear] = batch.split("-").map(Number);
+
+  return endYear === (startYear + 1) % 100;
+}
+
 function formatPackage(value) {
   if (value === null || value === undefined || value === "") {
     return "—";
@@ -100,22 +119,31 @@ export default function ReportBuilderTab() {
 
   const [exporting, setExporting] = useState("");
 
-  // Tracks the currently selected report template.
   const [selectedTemplate, setSelectedTemplate] = useState("");
 
-  // Prevents older API responses from replacing newer results.
+  // Prevents outdated requests from replacing newer results.
   const requestId = useRef(0);
 
-  // Check whether the selected template requires another filter.
-  const templateMessage =
-    selectedTemplate === "department" && filters.department === "ALL"
-      ? "Please select a department to complete the Department Placed Dossier."
-      : selectedTemplate === "season" && filters.batch === "ALL"
-        ? "Please enter a batch to complete the Season Placement Sheet."
+  const isBatchValid = isValidAcademicBatch(filters.batch);
+
+  const isDepartmentTemplateIncomplete =
+    selectedTemplate === "department" &&
+    filters.department === "ALL";
+
+  const isSeasonTemplateIncomplete =
+    selectedTemplate === "season" &&
+    !isBatchValid;
+
+  const templateMessage = isDepartmentTemplateIncomplete
+    ? "Please select a department to complete the Department Placed Dossier."
+    : isSeasonTemplateIncomplete
+      ? "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
+      : !isBatchValid
+        ? "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
         : "";
 
-  // Prevent exporting a department or season report without its required filter.
-  const isTemplateIncomplete = Boolean(templateMessage);
+  const isTemplateIncomplete =
+    isDepartmentTemplateIncomplete || isSeasonTemplateIncomplete;
 
   // Update an individual filter and reset pagination.
   const updateFilter = (key, value) => {
@@ -128,6 +156,8 @@ export default function ReportBuilderTab() {
       ...previous,
       page: 1,
     }));
+
+    setError("");
   };
 
   // Apply a report template while preserving existing selections.
@@ -150,7 +180,6 @@ export default function ReportBuilderTab() {
   // Reset all filters and the selected template.
   const resetFilters = () => {
     setFilters({ ...INITIAL_FILTERS });
-
     setSelectedTemplate("");
 
     setPagination((previous) => ({
@@ -161,7 +190,7 @@ export default function ReportBuilderTab() {
     setError("");
   };
 
-  // Load department and company options.
+  // Load department and company filter options.
   useEffect(() => {
     let active = true;
 
@@ -170,10 +199,11 @@ export default function ReportBuilderTab() {
       setLookupError("");
 
       try {
-        const [departmentResponse, companyResponse] = await Promise.all([
-          getDepartmentsApi(),
-          getCompaniesApi(),
-        ]);
+        const [departmentResponse, companyResponse] =
+          await Promise.all([
+            getDepartmentsApi(),
+            getCompaniesApi(),
+          ]);
 
         if (!active) return;
 
@@ -206,13 +236,29 @@ export default function ReportBuilderTab() {
     };
   }, []);
 
-  // Fetch preview records whenever filters or pagination change.
-  // Debouncing reduces unnecessary API calls.
-  // Request IDs prevent outdated responses from replacing newer results.
+  // Fetch report preview only when the batch is valid.
   useEffect(() => {
     const currentRequestId = ++requestId.current;
 
-    const timer = setTimeout(async () => {
+    // An incomplete or invalid batch must never trigger a report request.
+    if (!isValidAcademicBatch(filters.batch)) {
+      setLoading(false);
+      setStudents([]);
+
+      setPagination((previous) => ({
+        ...previous,
+        total: 0,
+        totalPages: 0,
+      }));
+
+      setError(
+        "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
+      );
+
+      return undefined;
+    }
+
+    const timer = window.setTimeout(async () => {
       setLoading(true);
       setError("");
 
@@ -226,7 +272,9 @@ export default function ReportBuilderTab() {
         if (currentRequestId !== requestId.current) return;
 
         setStudents(
-          Array.isArray(response?.data) ? response.data : []
+          Array.isArray(response?.data)
+            ? response.data
+            : []
         );
 
         setPagination((previous) => ({
@@ -255,11 +303,20 @@ export default function ReportBuilderTab() {
       }
     }, 350);
 
-    return () => clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [filters, pagination.page, pagination.limit]);
 
-  // Export the report using the currently selected filters.
+  // Export report using the currently selected filters.
   const handleExport = async (format) => {
+    if (!isBatchValid) {
+      setError(
+        "Please enter a valid academic batch in YYYY-YY format."
+      );
+      return;
+    }
+
     if (isTemplateIncomplete) {
       setError(templateMessage);
       return;
@@ -271,7 +328,7 @@ export default function ReportBuilderTab() {
     try {
       if (format === "pdf") {
         await downloadReportPdfApi(filters);
-      } else {
+      } else if (format === "excel") {
         await downloadReportExcelApi(filters);
       }
     } catch (err) {
@@ -281,7 +338,7 @@ export default function ReportBuilderTab() {
     }
   };
 
-  // Identify the currently applied filters.
+  // Identify currently applied filters.
   const activeFilters = Object.entries(filters).filter(
     ([key, value]) => key !== "search" && value !== "ALL"
   );
@@ -295,7 +352,6 @@ export default function ReportBuilderTab() {
 
   return (
     <section className="space-y-5">
-
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -318,7 +374,11 @@ export default function ReportBuilderTab() {
           <button
             type="button"
             onClick={() => handleExport("pdf")}
-            disabled={Boolean(exporting) || isTemplateIncomplete}
+            disabled={
+              Boolean(exporting) ||
+              isTemplateIncomplete ||
+              !isBatchValid
+            }
             className="inline-flex items-center gap-2 rounded border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting === "pdf" ? (
@@ -333,7 +393,11 @@ export default function ReportBuilderTab() {
           <button
             type="button"
             onClick={() => handleExport("excel")}
-            disabled={Boolean(exporting) || isTemplateIncomplete}
+            disabled={
+              Boolean(exporting) ||
+              isTemplateIncomplete ||
+              !isBatchValid
+            }
             className="inline-flex items-center gap-2 rounded border border-[#E5E7EB] bg-[#FECC00] px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-yellow-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting === "excel" ? (
@@ -366,11 +430,10 @@ export default function ReportBuilderTab() {
               type="button"
               onClick={() => applyTemplate(template)}
               aria-pressed={selectedTemplate === template.id}
-              className={`rounded border p-3 text-left transition hover:border-[#FECC00] hover:bg-yellow-50 ${
-                selectedTemplate === template.id
-                  ? "border-[#FECC00] bg-yellow-50"
-                  : "border-[#E5E7EB] bg-[#F8FAFC]"
-              }`}
+              className={`rounded border p-3 text-left transition hover:border-[#FECC00] hover:bg-yellow-50 ${selectedTemplate === template.id
+                ? "border-[#FECC00] bg-yellow-50"
+                : "border-[#E5E7EB] bg-[#F8FAFC]"
+                }`}
             >
               <p className="text-xs font-bold text-[#111827]">
                 {template.title}
@@ -418,7 +481,6 @@ export default function ReportBuilderTab() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-
           {/* Search */}
           <label className="sm:col-span-2 xl:col-span-1">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
@@ -480,8 +542,22 @@ export default function ReportBuilderTab() {
                 )
               }
               placeholder="e.g. 2026-27"
-              className="w-full rounded border border-[#D1D5DB] px-3 py-2 text-xs outline-none focus:border-[#111827]"
+              aria-invalid={!isBatchValid}
+              aria-describedby={!isBatchValid ? "batch-error" : undefined}
+              className={`w-full rounded border px-3 py-2 text-xs outline-none ${!isBatchValid
+                ? "border-red-400 focus:border-red-500"
+                : "border-[#D1D5DB] focus:border-[#111827]"
+                }`}
             />
+
+            {!isBatchValid && (
+              <span
+                id="batch-error"
+                className="mt-1 block text-[11px] text-red-600"
+              >
+                Enter a valid batch, e.g. 2026-27.
+              </span>
+            )}
           </label>
 
           {/* Company */}
@@ -537,7 +613,6 @@ export default function ReportBuilderTab() {
 
       {/* Student Report Preview */}
       <div className="overflow-hidden rounded border border-[#E5E7EB] bg-white">
-
         {/* Preview Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] p-4">
           <div>
@@ -577,7 +652,10 @@ export default function ReportBuilderTab() {
 
         {/* Error Message */}
         {error && (
-          <div className="m-4 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          <div
+            className="m-4 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+            role="alert"
+          >
             {error}
           </div>
         )}
@@ -656,11 +734,10 @@ export default function ReportBuilderTab() {
 
                   <td className="px-3 py-3">
                     <span
-                      className={`rounded px-2 py-1 text-[11px] font-semibold ${
-                        student.placementStatus === "PLACED"
-                          ? "bg-green-50 text-green-700"
-                          : "bg-orange-50 text-orange-700"
-                      }`}
+                      className={`rounded px-2 py-1 text-[11px] font-semibold ${student.placementStatus === "PLACED"
+                        ? "bg-green-50 text-green-700"
+                        : "bg-orange-50 text-orange-700"
+                        }`}
                     >
                       {student.placementStatus === "PLACED"
                         ? "Placed"
@@ -713,13 +790,14 @@ export default function ReportBuilderTab() {
                 setPagination((previous) => ({
                   ...previous,
                   page: Math.min(
-                    previous.totalPages,
+                    pagination.totalPages,
                     previous.page + 1
                   ),
                 }))
               }
               disabled={
                 loading ||
+                pagination.totalPages === 0 ||
                 pagination.page >= pagination.totalPages
               }
               className="inline-flex items-center gap-1 rounded border border-[#D1D5DB] px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"

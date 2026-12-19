@@ -4,8 +4,72 @@ import { apiClient } from "./client";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 /**
+ * Validate academic batch format.
+ *
+ * Expected format: YYYY-YY
+ * Example: 2026-27
+ */
+function isValidBatch(batch) {
+  if (!batch || batch === "ALL") {
+    return true;
+  }
+
+  if (!/^\d{4}-\d{2}$/.test(batch)) {
+    return false;
+  }
+
+  const [startYear, endYear] = batch.split("-").map(Number);
+
+  return endYear === (startYear + 1) % 100;
+}
+
+/**
+ * Validate report parameters before making API requests.
+ */
+function validateReportParams(params = {}) {
+  if (!isValidBatch(params.batch)) {
+    throw new Error(
+      "Invalid academic batch. Please select a batch in YYYY-YY format, such as 2026-27."
+    );
+  }
+}
+
+/**
+ * Build query parameters shared by reports and exports.
+ */
+function buildReportQuery(params = {}) {
+  validateReportParams(params);
+
+  const query = new URLSearchParams();
+
+  if (params.search?.trim()) {
+    query.append("search", params.search.trim());
+  }
+
+  if (params.department && params.department !== "ALL") {
+    query.append("department", params.department);
+  }
+
+  if (params.batch && params.batch !== "ALL") {
+    query.append("batch", params.batch);
+  }
+
+  if (params.company && params.company !== "ALL") {
+    query.append("company", params.company);
+  }
+
+  if (
+    params.placementStatus &&
+    params.placementStatus !== "ALL"
+  ) {
+    query.append("placementStatus", params.placementStatus);
+  }
+
+  return query;
+}
+
+/**
  * Fetch all departments for the report filter.
- * The backend expects the department name in report filters.
  */
 export async function getDepartmentsApi() {
   return apiClient("/departments?limit=100");
@@ -20,36 +84,9 @@ export async function getCompaniesApi() {
 
 /**
  * Fetch filtered and paginated placement reports.
- *
- * Supported parameters:
- * search, department, batch, company,
- * placementStatus, page, limit
  */
 export async function getReportsApi(params = {}) {
-  const query = new URLSearchParams();
-
-  if (params.search?.trim()) {
-    query.append("search", params.search.trim());
-  }
-
-  if (params.department && params.department !== "ALL") {
-    query.append("department", params.department);
-  }
-
-  if (params.batch && params.batch !== "ALL") {
-    query.append("batch", params.batch);
-  }
-
-  if (params.company && params.company !== "ALL") {
-    query.append("company", params.company);
-  }
-
-  if (
-    params.placementStatus &&
-    params.placementStatus !== "ALL"
-  ) {
-    query.append("placementStatus", params.placementStatus);
-  }
+  const query = buildReportQuery(params);
 
   query.append("page", params.page ?? 1);
   query.append("limit", params.limit ?? 10);
@@ -59,36 +96,13 @@ export async function getReportsApi(params = {}) {
 
 /**
  * Download a report in PDF or Excel format.
- *
- * Uses fetch directly because the response is a binary file,
- * not JSON. Includes the user's authentication token.
  */
 async function downloadReportApi(format, params = {}) {
-  const query = new URLSearchParams();
-
-  if (params.search?.trim()) {
-    query.append("search", params.search.trim());
+  if (!["pdf", "excel"].includes(format)) {
+    throw new Error("Unsupported report format.");
   }
 
-  if (params.department && params.department !== "ALL") {
-    query.append("department", params.department);
-  }
-
-  if (params.batch && params.batch !== "ALL") {
-    query.append("batch", params.batch);
-  }
-
-  if (params.company && params.company !== "ALL") {
-    query.append("company", params.company);
-  }
-
-  if (
-    params.placementStatus &&
-    params.placementStatus !== "ALL"
-  ) {
-    query.append("placementStatus", params.placementStatus);
-  }
-
+  const query = buildReportQuery(params);
   const token = localStorage.getItem("tpo_auth_token");
 
   const response = await fetch(
@@ -115,8 +129,8 @@ async function downloadReportApi(format, params = {}) {
   }
 
   const blob = await response.blob();
-
   const contentDisposition = response.headers.get("content-disposition");
+
   let fileName = `placement-report.${format === "pdf" ? "pdf" : "xlsx"}`;
 
   if (contentDisposition) {
@@ -129,7 +143,11 @@ async function downloadReportApi(format, params = {}) {
     );
 
     if (encodedFileName?.[1]) {
-      fileName = decodeURIComponent(encodedFileName[1]);
+      try {
+        fileName = decodeURIComponent(encodedFileName[1]);
+      } catch {
+        fileName = regularFileName?.[1] || fileName;
+      }
     } else if (regularFileName?.[1]) {
       fileName = regularFileName[1];
     }
@@ -138,14 +156,18 @@ async function downloadReportApi(format, params = {}) {
   const fileUrl = URL.createObjectURL(blob);
   const downloadLink = document.createElement("a");
 
-  downloadLink.href = fileUrl;
-  downloadLink.download = fileName;
+  try {
+    downloadLink.href = fileUrl;
+    downloadLink.download = fileName;
 
-  document.body.appendChild(downloadLink);
-  downloadLink.click();
-  downloadLink.remove();
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+  } finally {
+    downloadLink.remove();
 
-  URL.revokeObjectURL(fileUrl);
+    // Delay revocation so the browser can start the download.
+    window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+  }
 }
 
 /**
