@@ -12,7 +12,6 @@ function getInitials(name = "") {
 
 export default function CompanyCard({ company, onView }) {
     const {
-        id,
         name,
         website,
         description,

@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { apiClient } from "../../api/client";
+
 import { getCompaniesApi, createCompanyApi, updateCompanyApi } from "../../api/companies";
 
 import CompanyCard from "./companies/CompanyCard";
