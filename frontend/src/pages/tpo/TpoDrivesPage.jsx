@@ -57,17 +57,26 @@ function statusMeta(status) {
   };
 }
 
-function Metric({ label, value, note, icon: Icon }) {
+function Metric({ label, value, note, icon }) {
   return (
     <article className="min-w-0 rounded border border-dkte-border bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-dkte-dark tabular-nums">{value}</p>
-          <p className="mt-1 text-[11px] leading-4 text-slate-500">{note}</p>
+          <p className="text-xs font-medium text-slate-500">
+            {label}
+          </p>
+
+          <p className="mt-2 text-2xl font-bold tracking-tight text-dkte-dark tabular-nums">
+            {value}
+          </p>
+
+          <p className="mt-1 text-[11px] leading-4 text-slate-500">
+            {note}
+          </p>
         </div>
+
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-600">
-          <Icon size={17} />
+          {React.createElement(icon, { size: 17 })}
         </span>
       </div>
     </article>
