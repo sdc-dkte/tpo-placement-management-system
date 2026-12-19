@@ -1,219 +1,480 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Briefcase,
-  Calendar,
+  CalendarDays,
+  Building2,
+  BriefcaseBusiness,
   MapPin,
+  IndianRupee,
   CheckCircle2,
-  XCircle,
-  Loader2,
-} from "lucide-react";
-import { checkEligibility } from "../../utils/eligibilityChecks";
-import { getAllDrivesApi, getMyDriveEligibilityApi } from "../../api/drives";
-import {
-  DRIVE_STATUS_META,
-  formatCTC,
-  formatDriveDate,
-  getInitials,
-} from "../../utils/drives";
+  AlertCircle,
+  Clock,
+  RefreshCw,
+  Users,
+} from 'lucide-react';
 
-export default function StudentDrivesPage() {
-  const generation = useRef(0);
-  const retrying = useRef(new Set());
-  const [drives, setDrives] = useState([]);
-  const [eligibilityByDrive, setEligibilityByDrive] = useState({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [view, setView] = useState("active");
-  const [retry, setRetry] = useState(0);
+import { getMyPlacementDrivesApi } from '../../api/students';
+import { DRIVE_STATUS_META } from '../../utils/drives';
 
-  useEffect(() => {
-    let active = true;
-    generation.current += 1;
-    retrying.current.clear();
+function formatDate(date) {
+  if (!date) return 'Date to be announced';
 
-    async function load() {
-      setIsLoading(true);
-      setError(null);
-      try {
-        const res = await getAllDrivesApi({
-          sortBy: "driveDate",
-          sortOrder: "asc",
-        });
-        const activeDrives = (res.data || []).filter((d) =>
-          view === "active" ? ["UPCOMING", "ONGOING"].includes(d.status) : ["COMPLETED", "CANCELLED"].includes(d.status)
-        );
-        if (!active) return;
-        setDrives(activeDrives);
+  const parsedDate = new Date(date);
 
-        const ids = activeDrives.filter(d => ["UPCOMING", "ONGOING"].includes(d.status)).map(d => d.id);
-        setEligibilityByDrive(Object.fromEntries(ids.map(id => [id, { status: "loading" }])));
-        setIsLoading(false);
-        await checkEligibility(ids, getMyDriveEligibilityApi, (id, result) => {
-          setEligibilityByDrive(previous => ({ ...previous, [id]: result }));
-        }, () => active);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return 'Date to be announced';
+  }
 
-      } catch (err) {
-        if (active) setError(err.message || "Failed to load drives noticeboard.");
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    }
+  return parsedDate.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
-    load();
-    return () => {
-      active = false;
-      generation.current += 1;
-    };
-  }, [view, retry]);
+function getSortableDate(date) {
+  if (!date) return Infinity;
 
-  const retryEligibility = async id => {
-    if (retrying.current.has(id)) return;
-    const currentGeneration = generation.current;
-    retrying.current.add(id);
-    setEligibilityByDrive(previous => ({ ...previous, [id]: { status: "loading" } }));
-    await checkEligibility([id], getMyDriveEligibilityApi, (driveId, result) => {
-      setEligibilityByDrive(previous => ({ ...previous, [driveId]: result }));
-    }, () => currentGeneration === generation.current);
-    if (currentGeneration === generation.current) retrying.current.delete(id);
-  };
+  const timestamp = new Date(date).getTime();
+
+  return Number.isNaN(timestamp) ? Infinity : timestamp;
+}
+
+function formatPackage(value) {
+  if (value === null || value === undefined || value === '') {
+    return 'Not disclosed';
+  }
+
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    return String(value);
+  }
+
+  return `₹${amount.toFixed(2)} LPA`;
+}
+
+function EligibilityBadge({ isEligible, isExceptionApproved }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${isEligible
+        ? 'bg-emerald-50 text-emerald-700'
+        : 'bg-rose-50 text-rose-700'
+        }`}
+    >
+      {isEligible ? (
+        <CheckCircle2 size={14} aria-hidden="true" />
+      ) : (
+        <AlertCircle size={14} aria-hidden="true" />
+      )}
+
+      {isEligible
+        ? isExceptionApproved
+          ? 'Eligible · TPO exception'
+          : 'Eligible'
+        : 'Not Eligible'}
+    </span>
+  );
+}
+
+function DriveCard({ drive }) {
+  const isEligible = drive.eligibility?.isEligible === true;
+  const isExceptionApproved = drive.eligibility?.isExceptionApproved === true;
+
+  const reasons = Array.isArray(drive.eligibility?.reasons)
+    ? drive.eligibility.reasons
+    : [];
+  const failedCriteria = Array.isArray(drive.eligibility?.failedCriteria)
+    ? drive.eligibility.failedCriteria
+    : [];
+  const statusMeta = DRIVE_STATUS_META[drive.status];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#111827] tracking-tight">
-          Campus Recruitment Drives
-        </h1>
-        <p className="text-xs text-gray-500 mt-1">
-          Upcoming and ongoing campus visits with your live eligibility status.
-        </p>
-      </div>
+    <article className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md">
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gray-100">
+              <Building2
+                size={24}
+                className="text-gray-600"
+                aria-hidden="true"
+              />
+            </div>
 
-      <div className="flex gap-3 text-sm"><button aria-pressed={view === "active"} onClick={() => setView("active")} className="border rounded px-3 py-2">Upcoming / ongoing</button><button aria-pressed={view === "past"} onClick={() => setView("past")} className="border rounded px-3 py-2">Past drives</button></div>
-      {isLoading ? (
-        <div className="p-12 text-center text-gray-500 bg-white border border-[#E5E7EB] rounded">
-          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#111827]" />
-          <span className="text-xs">Loading campus recruitment drives...</span>
-        </div>
-      ) : error ? (
-        <div className="p-4 bg-red-50 border border-red-200 rounded text-xs text-red-800">
-          {error} <button onClick={() => setRetry(n => n + 1)} className="underline">Retry</button>
-        </div>
-      ) : drives.length === 0 ? (
-        <div className="p-12 text-center text-gray-500 bg-white border border-[#E5E7EB] rounded">
-          <Briefcase className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-          <span className="text-sm font-semibold text-gray-700 block">
-            {view === "active" ? "No upcoming or ongoing campus recruitment drives." : "No past drives."}
-          </span>
-          <span className="text-xs text-gray-500 mt-1 block">
-            New placement schedules will appear here once announced by the TPO.
-          </span>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {drives.map((drive) => {
-            const companyName = drive.companyName || drive.company?.name || "Recruiting Partner";
-            const roleTitle = drive.jobRoleTitle || drive.jobRole?.title || drive.title;
-            const criteria = drive.eligibilityCriteria;
-            const statusMeta = DRIVE_STATUS_META[drive.status] || DRIVE_STATUS_META.UPCOMING;
-            const check = eligibilityByDrive[drive.id];
-            const myElig = check?.data;
-
-            return (
-              <div
-                key={drive.id}
-                className="bg-white border border-[#E5E7EB] rounded p-5 space-y-4 shadow-xs flex flex-col justify-between"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded bg-[#111827] text-[#FECC00] font-bold flex items-center justify-center shrink-0 border border-gray-700">
-                        {getInitials(companyName)}
-                      </div>
-                      <div>
-                        <h2 className="font-bold text-[#111827] text-sm">{companyName}</h2>
-                        <span className="text-xs text-gray-600 block">{roleTitle}</span>
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${statusMeta.badgeClass}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                      {statusMeta.label}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5 text-xs text-gray-600">
-                    <div className="flex items-center gap-1.5 font-mono">
-                      <Calendar className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                      <span>{formatDriveDate(drive.driveDate)}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                      <span>{drive.venue || "Venue TBD"}</span>
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-slate-50 border border-[#E5E7EB] rounded space-y-1 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-500 text-[11px] font-semibold uppercase">
-                        Annual Package (CTC)
-                      </span>
-                      <span className="font-mono font-bold text-[#111827] tabular-nums text-sm">
-                        {formatCTC(drive.packageLPA)}
-                      </span>
-                    </div>
-                    {criteria && (
-                      <div className="text-[11px] text-gray-600 pt-1 border-t border-gray-200 space-y-0.5">
-                        <div>
-                          CGPA ≥ {criteria.minimumCGPA ?? 0} • Max {criteria.maximumBacklogs ?? 0} Backlogs • 10th ≥ {criteria.minimumTenth ?? 0}%
-                          {criteria.minimumTwelfth != null ? ` • 12th ≥ ${criteria.minimumTwelfth}%` : ""}
-                          {criteria.minimumDiplomaPercentage != null ? ` • Diploma ≥ ${criteria.minimumDiplomaPercentage}%` : ""}
-                        </div>
-                        {drive.eligibleDepartments?.length > 0 && (
-                          <div className="text-gray-500">
-                            Branches: {drive.eligibleDepartments.map((d) => d.code || d.name).join(", ")}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    {view === "past" ? <span className="text-xs text-gray-500">Drive closed · Historical notice</span> : myElig ? (
-                      myElig.isEligible ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>{myElig.isExceptionApproved ? "Eligible · TPO exception" : "Eligible"}</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-800 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
-                          <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                          <span>Not Eligible</span>
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-[11px] text-gray-500" role="status">{check?.status === "loading" ? "Checking eligibility…" : "Eligibility unavailable"}</span>
-                    )}
-
-                    <span className="text-[10px] text-gray-400 font-mono shrink-0">
-                      Clause 4.2
-                    </span>
-                  </div>
-                  {view === "active" && check?.status === "error" && <p role="alert" className="text-xs text-red-700">{check.error} <button type="button" onClick={() => retryEligibility(drive.id)} className="underline">Retry eligibility</button></p>}
-                  {myElig && !myElig.isEligible && myElig.reasons?.length > 0 && (
-                    <p className="text-[11px] text-red-700 leading-snug">
-                      {myElig.reasons.join(" ")}
-                    </p>
-                  )}
-                  {myElig?.isExceptionApproved && <p className="text-[11px] text-gray-600">TPO approval applies to this drive only.{myElig.failedCriteria?.length ? ` Waived checks: ${myElig.failedCriteria.join(" ")}` : ""}</p>}
-                </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-gray-900">
+                  {drive.company?.name || 'Company to be announced'}
+                </h2>
+                {statusMeta && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                    {statusMeta.label}
+                  </span>
+                )}
               </div>
-            );
+
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-gray-600">
+                <BriefcaseBusiness
+                  size={16}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                {drive.jobRole?.title || 'Role to be announced'}
+              </p>
+            </div>
+          </div>
+
+          <EligibilityBadge
+            isEligible={isEligible}
+            isExceptionApproved={isExceptionApproved}
+          />
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 gap-5 border-t border-gray-100 pt-5 sm:grid-cols-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-50">
+              <IndianRupee size={16} className="text-gray-500" aria-hidden="true" />
+            </div>
+
+            <div>
+              <p className="text-xs text-gray-400">Package / CTC</p>
+              <p className="mt-1 text-sm font-bold text-gray-900 tabular-nums">
+                {formatPackage(drive.packageLPA)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-50">
+              <CalendarDays size={16} className="text-gray-500" aria-hidden="true" />
+            </div>
+
+            <div>
+              <p className="text-xs text-gray-400">Drive Date</p>
+              <p className="mt-1 text-sm font-semibold text-gray-900">
+                {formatDate(drive.driveDate)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-50">
+              <MapPin size={16} className="text-gray-500" aria-hidden="true" />
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-xs text-gray-400">Venue</p>
+              <p className="mt-1 break-words text-sm font-semibold text-gray-900">
+                {drive.venue || 'To be announced'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {isEligible && isExceptionApproved && (
+          <p className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            TPO approval applies to this drive only.
+            {failedCriteria.length > 0
+              ? ` Waived checks: ${failedCriteria.join(' ')}`
+              : ''}
+          </p>
+        )}
+
+        {!isEligible && reasons.length > 0 && (
+          <div className="mt-5 rounded-lg border border-rose-100 bg-rose-50 p-4">
+            <div className="mb-2 flex items-center gap-2">
+              <AlertCircle
+                size={16}
+                className="text-rose-600"
+                aria-hidden="true"
+              />
+
+              <h3 className="text-sm font-semibold text-rose-800">
+                Eligibility requirements not met
+              </h3>
+            </div>
+
+            <ul className="list-disc space-y-1 pl-5">
+              {reasons.map((reason, index) => {
+                const message =
+                  typeof reason === 'string'
+                    ? reason
+                    : reason?.message ||
+                    reason?.reason ||
+                    'Eligibility requirement not met';
+
+                return (
+                  <li key={`${index}-${message}`} className="text-xs text-rose-700">
+                    {message}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {!isEligible && reasons.length === 0 && (
+          <p className="mt-4 text-xs text-gray-500">
+            Your eligibility requirements are not satisfied for this drive.
+            Contact the Training &amp; Placement Cell if you need clarification.
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function SummaryCard({ title, value, icon: Icon, iconClass, valueClass }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-5">
+      <div className="flex items-center gap-3">
+        <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${iconClass}`}>
+          {React.createElement(Icon, {
+            size: 20,
+            'aria-hidden': true,
           })}
         </div>
-      )}
+
+        <div>
+          <p className="text-xs text-gray-500">{title}</p>
+          <p className={`text-xl font-bold tabular-nums ${valueClass}`}>
+            {value}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function StudentDrivesPage() {
+  const [drives, setDrives] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const isMountedRef = useRef(false);
+
+  const loadDrives = useCallback(async () => {
+    try {
+      if (isMountedRef.current) {
+        setLoading(true);
+        setError('');
+      }
+
+      const response = await getMyPlacementDrivesApi();
+
+      if (!response?.success || !Array.isArray(response.data)) {
+        throw new Error(
+          response?.message || 'Unable to load placement drives.'
+        );
+      }
+
+      if (isMountedRef.current) {
+        setDrives(response.data);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setError(
+          err?.message ||
+          'Something went wrong while loading placement drives.'
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    loadDrives();
+
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [loadDrives]);
+
+  const eligibleCount = drives.filter(
+    (drive) => drive.eligibility?.isEligible === true
+  ).length;
+
+  const sortedDrives = [...drives].sort(
+    (a, b) => getSortableDate(a.driveDate) - getSortableDate(b.driveDate)
+  );
+
+  if (loading) {
+    return (
+      <div
+        className="flex min-h-[50vh] flex-col items-center justify-center gap-3"
+        role="status"
+        aria-live="polite"
+      >
+        <RefreshCw
+          size={28}
+          className="animate-spin text-gray-400"
+          aria-hidden="true"
+        />
+
+        <p className="text-sm text-gray-500">
+          Loading placement drives...
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-xl border border-rose-200 bg-white p-6 text-center">
+        <AlertCircle
+          size={36}
+          className="mx-auto mb-3 text-rose-500"
+          aria-hidden="true"
+        />
+
+        <h2 className="font-bold text-gray-900">
+          Unable to load placement drives
+        </h2>
+
+        <p className="mt-2 text-sm text-gray-600">{error}</p>
+
+        <button
+          type="button"
+          onClick={loadDrives}
+          disabled={loading}
+          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-7">
+      {/* Page Header */}
+      <section aria-labelledby="drives-heading">
+        <div className="mb-3 flex items-center gap-2 text-xs text-gray-400">
+          <span>Student Portal</span>
+          <span aria-hidden="true">/</span>
+          <span className="text-gray-600">Placement Drives</span>
+        </div>
+
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1
+              id="drives-heading"
+              className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl"
+            >
+              Placement Drives
+            </h1>
+
+            <p className="mt-2 text-sm text-gray-500">
+              Explore campus recruitment opportunities and check your
+              eligibility.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadDrives}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
+      </section>
+
+      {/* Summary */}
+      <section
+        aria-label="Placement drive summary"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+      >
+        <SummaryCard
+          title="Total Drives"
+          value={drives.length}
+          icon={BriefcaseBusiness}
+          iconClass="bg-gray-100 text-gray-600"
+          valueClass="text-gray-900"
+        />
+
+        <SummaryCard
+          title="Eligible Drives"
+          value={eligibleCount}
+          icon={CheckCircle2}
+          iconClass="bg-emerald-50 text-emerald-600"
+          valueClass="text-emerald-700"
+        />
+
+        <SummaryCard
+          title="Not Eligible"
+          value={drives.length - eligibleCount}
+          icon={Users}
+          iconClass="bg-amber-50 text-amber-700"
+          valueClass="text-gray-900"
+        />
+      </section>
+
+      {/* Drives List */}
+      <section aria-labelledby="opportunities-heading">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2
+            id="opportunities-heading"
+            className="text-lg font-bold text-gray-900"
+          >
+            Available Opportunities
+          </h2>
+
+          <span className="text-xs text-gray-500">
+            {drives.length} {drives.length === 1 ? 'drive' : 'drives'}
+          </span>
+        </div>
+
+        {sortedDrives.length > 0 ? (
+          <div className="space-y-4">
+            {sortedDrives.map((drive, index) => (
+              <DriveCard
+                key={drive.driveId ?? `${drive.company?.name ?? 'drive'}-${index}`}
+                drive={drive}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-gray-200 bg-white p-10 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-gray-50">
+              <Clock
+                size={28}
+                className="text-gray-400"
+                aria-hidden="true"
+              />
+            </div>
+
+            <h3 className="font-bold text-gray-900">
+              No placement drives available
+            </h3>
+
+            <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
+              There are currently no published placement drives. Please
+              check again later for new opportunities.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Footer Note */}
+      <aside className="rounded-xl border border-gray-200 bg-gray-100 p-4">
+        <p className="text-xs leading-relaxed text-gray-600">
+          <strong>Important:</strong> Eligibility information is calculated
+          and provided by the placement system. Please contact the Training
+          &amp; Placement Cell if you believe your eligibility information
+          is incorrect.
+        </p>
+      </aside>
     </div>
   );
 }

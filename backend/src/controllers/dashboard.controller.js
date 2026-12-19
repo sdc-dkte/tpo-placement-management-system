@@ -1,6 +1,22 @@
 
 const prisma = require("../prismaClient");
 
+const PLACED_STATUSES = ["SELECTED", "OFFER_ACCEPTED"];
+
+// Returns at most one qualifying selection per student.
+// This also prevents duplicate records from inflating dashboard metrics.
+const getOnePlacedSelectionPerStudent = (selections) => {
+    const selectionMap = new Map();
+
+    for (const selection of selections) {
+        if (!selectionMap.has(selection.studentId)) {
+            selectionMap.set(selection.studentId, selection);
+        }
+    }
+
+    return Array.from(selectionMap.values());
+};
+
 const getOverview = async (req, res, next) => {
     try {
         const [
@@ -24,7 +40,7 @@ const getOverview = async (req, res, next) => {
                 where: {
                     isVoided: false,
                     status: {
-                        in: ["SELECTED", "OFFER_ACCEPTED"],
+                        in: PLACED_STATUSES,
                     },
                     student: {
                         user: {
@@ -33,6 +49,9 @@ const getOverview = async (req, res, next) => {
                             },
                         },
                     },
+                },
+                orderBy: {
+                    id: "asc",
                 },
                 select: {
                     studentId: true,
@@ -71,10 +90,17 @@ const getOverview = async (req, res, next) => {
                             selections: {
                                 where: {
                                     isVoided: false,
+                                    status: {
+                                        in: PLACED_STATUSES,
+                                    },
+                                },
+                                orderBy: {
+                                    id: "asc",
                                 },
                                 select: {
                                     status: true,
                                     packageLPA: true,
+                                    studentId: true,
                                 },
                             },
                         },
@@ -84,10 +110,14 @@ const getOverview = async (req, res, next) => {
             }),
         ]);
 
-        const placedStudents = selections.length;
+        // One qualifying selection per student.
+        const placedSelections =
+            getOnePlacedSelectionPerStudent(selections);
+
+        const placedStudents = placedSelections.length;
         const unplacedStudents = totalStudents - placedStudents;
 
-        const packages = selections.map(
+        const packages = placedSelections.map(
             (selection) => selection.packageLPA
         );
 
@@ -98,38 +128,44 @@ const getOverview = async (req, res, next) => {
 
         const departmentSummaries = departments.map((department) => {
             const students = department.students;
-            const departmentPlaced = students.filter(
-                (student) =>
-                    student.selections.some((selection) =>
-                        ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
-                    )
-            );
 
-            const departmentPackages = departmentPlaced.map(
-                (student) => student.selections.find(
-                    (selection) => ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
-                ).packageLPA
-            );
+            const departmentPlacedSelections = students
+                .map((student) =>
+                    student.selections.find((selection) =>
+                        PLACED_STATUSES.includes(selection.status)
+                    )
+                )
+                .filter(Boolean);
+
+            const departmentPlaced =
+                departmentPlacedSelections.length;
+
+            const departmentPackages =
+                departmentPlacedSelections.map(
+                    (selection) => selection.packageLPA
+                );
 
             return {
                 departmentId: department.id,
                 departmentName: department.name,
                 departmentCode: department.code,
                 totalStudents: students.length,
-                placedStudents: departmentPlaced.length,
-                unplacedStudents: students.length - departmentPlaced.length,
+                placedStudents: departmentPlaced,
+                unplacedStudents: students.length - departmentPlaced,
                 placementPercentage:
                     students.length > 0
                         ? Number(
-                            ((departmentPlaced.length / students.length) * 100).toFixed(2)
+                            ((departmentPlaced / students.length) * 100).toFixed(2)
                         )
                         : 0,
                 averagePackage:
                     departmentPackages.length > 0
                         ? Number(
                             (
-                                departmentPackages.reduce((sum, value) => sum + value, 0) /
-                                departmentPackages.length
+                                departmentPackages.reduce(
+                                    (sum, value) => sum + value,
+                                    0
+                                ) / departmentPackages.length
                             ).toFixed(2)
                         )
                         : 0,
@@ -144,14 +180,18 @@ const getOverview = async (req, res, next) => {
                 unplacedStudents,
                 placementPercentage:
                     totalStudents > 0
-                        ? Number(((placedStudents / totalStudents) * 100).toFixed(2))
+                        ? Number(
+                            ((placedStudents / totalStudents) * 100).toFixed(2)
+                        )
                         : 0,
                 averagePackage:
                     packages.length > 0
                         ? Number((totalPackage / packages.length).toFixed(2))
                         : 0,
-                highestPackage: packages.length > 0 ? Math.max(...packages) : 0,
-                lowestPackage: packages.length > 0 ? Math.min(...packages) : 0,
+                highestPackage:
+                    packages.length > 0 ? Math.max(...packages) : 0,
+                lowestPackage:
+                    packages.length > 0 ? Math.min(...packages) : 0,
                 upcomingDrives,
                 ongoingDrives,
                 departmentSummaries,
@@ -162,7 +202,7 @@ const getOverview = async (req, res, next) => {
     }
 };
 
-const getDepartmentOverview = async (req, res) => {
+const getDepartmentOverview = async (req, res, next) => {
     try {
         const departmentId = Number(req.params.departmentId);
 
@@ -195,10 +235,17 @@ const getDepartmentOverview = async (req, res) => {
                         selections: {
                             where: {
                                 isVoided: false,
+                                status: {
+                                    in: PLACED_STATUSES,
+                                },
+                            },
+                            orderBy: {
+                                id: "asc",
                             },
                             select: {
                                 status: true,
                                 packageLPA: true,
+                                studentId: true,
                             },
                         },
                     },
@@ -215,13 +262,10 @@ const getDepartmentOverview = async (req, res) => {
 
         const totalStudents = department.students.length;
 
-        // SELECTED and OFFER_ACCEPTED count as placed.
-        // OFFER_DECLINED does not.
+        // Select at most one qualifying selection per student.
         const placedSelections = department.students
-            .flatMap((student) => student.selections)
-            .filter((selection) =>
-                ["SELECTED", "OFFER_ACCEPTED"].includes(selection.status)
-            );
+            .map((student) => student.selections[0])
+            .filter(Boolean);
 
         const placedStudents = placedSelections.length;
         const unplacedStudents = totalStudents - placedStudents;
@@ -253,21 +297,18 @@ const getDepartmentOverview = async (req, res) => {
                         )
                         : 0,
                 averagePackage: Number(averagePackage.toFixed(2)),
-                highestPackage: packages.length ? Math.max(...packages) : 0,
-                lowestPackage: packages.length ? Math.min(...packages) : 0,
+                highestPackage:
+                    packages.length ? Math.max(...packages) : 0,
+                lowestPackage:
+                    packages.length ? Math.min(...packages) : 0,
             },
         });
     } catch (error) {
-        console.error("Department dashboard error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Failed to fetch department dashboard",
-        });
+        next(error);
     }
 };
 
 module.exports = {
     getOverview,
-    getDepartmentOverview
+    getDepartmentOverview,
 };
