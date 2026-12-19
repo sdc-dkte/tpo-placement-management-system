@@ -109,7 +109,7 @@ const createStudent = async (req, res) => {
 
 
         const normalizedEmail = email.trim().toLowerCase();
-        const normalizedPRN = PRN.trim();
+        const normalizedPRN = PRN.replace(/\s+/g, "").toUpperCase();
         const normalizedName = name.trim();
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -176,7 +176,7 @@ const createStudent = async (req, res) => {
             });
         }
 
-        const passwordHash = await bcrypt.hash(PRN.trim(), 12);
+        const passwordHash = await bcrypt.hash(normalizedPRN, 12);
         const student = await prisma.$transaction(async (tx) => {
             return tx.student.create({
                 data: {
@@ -876,8 +876,13 @@ const updateStudent = async (req, res) => {
             }
         }
 
-        if (body.PRN !== undefined) {
-            studentData.PRN = body.PRN.trim();
+        const normalizedPRN =
+            body.PRN !== undefined
+                ? body.PRN.replace(/\s+/g, "").toUpperCase()
+                : undefined;
+
+        if (normalizedPRN !== undefined) {
+            studentData.PRN = normalizedPRN;
         }
 
         studentData.academicPathway = pathway;
@@ -900,14 +905,14 @@ const updateStudent = async (req, res) => {
         }
 
         const prnChanged =
-            body.PRN !== undefined &&
-            body.PRN.trim() !== existing.PRN;
+            normalizedPRN !== undefined &&
+            normalizedPRN !== existing.PRN;
 
         // Reset the password only if the student still uses
         // their initial PRN-based password.
         if (prnChanged && existing.user.mustChangePassword) {
             userData.passwordHash = await bcrypt.hash(
-                body.PRN.trim(),
+                normalizedPRN,
                 12
             );
 

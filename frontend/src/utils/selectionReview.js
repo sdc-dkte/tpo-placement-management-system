@@ -12,8 +12,8 @@ export function reviewSelectionRoster(prns, roster, selections) {
     if (selection) return { ...row, status: "RECORDED", message: "Already recorded for this drive." };
     if (!student) return { ...row, status: "BLOCKED", message: "Not found in the latest drive roster. Check the student directory." };
     if (student.isPlaced) return { ...row, status: "BLOCKED", message: "An official selection already exists. This drive cannot record another selection." };
-    if (student.isExceptionApproved && student.failedCriteria?.length) return { ...row, status: "BLOCKED", message: "Participation is approved, but backend selection recording does not yet apply eligibility exceptions. Ask the backend team to enable recording for waived criteria." };
     if (!student.isEligible) return { ...row, status: "BLOCKED", message: student.reasons?.join(" ") || "Does not meet the current drive criteria." };
+    if (student.isExceptionApproved) return { ...row, status: "READY", message: "Eligible via approved TPO exception. Server validation happens when saving." };
     return { ...row, status: "READY", message: "Eligible in the latest roster. Server validation happens when saving." };
   });
 }

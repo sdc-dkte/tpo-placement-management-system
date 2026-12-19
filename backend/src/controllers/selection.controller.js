@@ -738,7 +738,7 @@ async function previewSelections(req, res) {
           prn: rawPRN,
           outcome: "BLOCKED",
           reason: "INVALID_PRN_FORMAT",
-          message: "PRN format is invalid.",
+          message: "PRN must contain 2 digits, 2 to 4 uppercase letters, and 3 to 4 digits.",
         });
         continue;
       }
