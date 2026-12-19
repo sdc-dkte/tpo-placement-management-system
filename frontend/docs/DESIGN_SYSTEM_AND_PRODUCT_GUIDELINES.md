@@ -279,3 +279,19 @@ Before submitting a Pull Request for any frontend component:
 - [ ] **Corner Radius:** Standard components use `rounded` (4px). Status pills use `rounded-full`.
 - [ ] **Responsive Fallback:** Tables maintain horizontal scroll containers on smaller screens without overflowing the viewport.
 - [ ] **No Direct Push to Main:** Work is created on a dedicated feature branch and submitted via Pull Request.
+
+
+## Shared implementation for student directory and placement drives
+
+Use `src/components/console/ConsoleUI.jsx` and the `console-*` component styles in `src/index.css` for the two active TPO page families, including drive details.
+
+- `ConsolePageHeader`: breadcrumbs, 24px title, 14px description, and wrapping page actions. Put the main action in the header; do not create a second page-specific top bar.
+- `ConsoleButton`: `primary`, `secondary`, `quiet`, or `danger`. Primary actions use DKTE yellow; table navigation and import/export/refresh use secondary buttons. Shared controls are at least 36px tall, with visible keyboard focus.
+- `ConsoleMetrics`: one bordered, three-column summary strip, stacked on small screens. Use real counts and contextual descriptions; omit invented batch/year labels.
+- `ConsoleFilterTabs`: shared underline treatment and numeric counts for department/status/candidate-view filters. Overflow stays within the tab strip.
+- `ConsoleSearch`: consistent input and search icon, plus Cmd+K / Ctrl+K focus behavior. Search shortcuts do not pull focus out of active dialogs.
+- `console-section`, `console-filter-controls`, `console-table-wrap`, and `console-table`: common cards, wrapping toolbar controls, table type scale, header treatment and row padding. Wide tables scroll within their container instead of widening the page.
+- The student directory and drives list reuse the same pagination component, with the record label supplied by the caller.
+- Use `console-form` and `console-dialog` on form dialogs to keep field heights, corners, heading typography, borders and elevation aligned. Avoid adding custom button sizes or extra yellow accents for secondary actions.
+
+Do not change workflow policy or fabricate account/academic context to fill a layout. Shared styling should remain scoped to these page families so unfinished dashboard/company/analytics screens are unaffected.

@@ -26,13 +26,28 @@ const getOverview = async (req, res, next) => {
             ongoingDrives,
             departments,
         ] = await Promise.all([
-            prisma.student.count(),
+            prisma.student.count({
+                where: {
+                    user: {
+                        is: {
+                            isActive: true,
+                        },
+                    },
+                },
+            }),
 
             prisma.studentSelection.findMany({
                 where: {
                     isVoided: false,
                     status: {
                         in: PLACED_STATUSES,
+                    },
+                    student: {
+                        user: {
+                            is: {
+                                isActive: true,
+                            },
+                        },
                     },
                 },
                 orderBy: {
@@ -63,6 +78,13 @@ const getOverview = async (req, res, next) => {
                     name: true,
                     code: true,
                     students: {
+                        where: {
+                            user: {
+                                is: {
+                                    isActive: true,
+                                },
+                            },
+                        },
                         select: {
                             id: true,
                             selections: {
@@ -201,6 +223,13 @@ const getDepartmentOverview = async (req, res, next) => {
                 name: true,
                 code: true,
                 students: {
+                    where: {
+                        user: {
+                            is: {
+                                isActive: true,
+                            },
+                        },
+                    },
                     select: {
                         id: true,
                         selections: {

@@ -24,3 +24,14 @@ logs/
 *.njsproj
 *.sln
 *.sw?
+
+# Local design prototypes & agent instructions (excluded from git tracking)
+GEMINI.md
+.gemini/
+frontend/stitch-designs/
+
+# Local placement workflow notes and backend handoff artifacts
+docs/BACKEND_TEAM_REQUIREMENTS.md
+docs/BACKEND_TEAM_REQUIREMENTS.pdf
+docs/PLACEMENT_DRIVE_WORKFLOW_REVIEW.md
+docs/screenshots/req*.png

@@ -483,7 +483,9 @@ const getAllPlacementDrives = async (query = {}) => {
                 _count: {
                     select: {
                         participations: true,
-                        selections: true,
+                        selections: {
+                            where: { isVoided: false },
+                        },
                     },
                 },
             },
