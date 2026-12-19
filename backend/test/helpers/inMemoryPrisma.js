@@ -25,6 +25,7 @@ const MODELS = [
   "student",
   "placementDrive",
   "studentSelection",
+  "driveEligibilityException",
   "studentSelectionCorrectionHistory",
   "company",
   "user",
