@@ -220,3 +220,76 @@ export async function viewStudentDocumentApi(documentId) {
   window.open(blobUrl, "_blank");
 }
 
+
+
+/**
+ * Fetch the authenticated student's own profile.
+ */
+export async function getMyStudentProfileApi() {
+  return apiClient("/students/me");
+}
+
+/**
+ * Fetch placement drives and backend-calculated eligibility
+ * for the authenticated student.
+ */
+export async function getMyPlacementDrivesApi() {
+  return apiClient("/students/me/drives");
+}
+
+
+
+/**
+ * Upload the authenticated student's resume.
+ * Backend: POST /api/v1/documents/student
+ * Fields: file, documentType
+ * Allowed: PDF, maximum 5 MB.
+ */
+export async function uploadMyResumeApi(file) {
+  if (!file) {
+    throw new Error("Please select a resume file.");
+  }
+
+  if (file.type !== "application/pdf") {
+    throw new Error("Only PDF files are allowed.");
+  }
+
+  const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+  if (file.size > MAX_FILE_SIZE) {
+    throw new Error("Resume must not exceed 5 MB.");
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("documentType", "RESUME");
+
+  const token = localStorage.getItem("tpo_auth_token");
+
+  const response = await fetch("/api/v1/documents/student", {
+    method: "POST",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: formData,
+  });
+
+  const data = await response.json().catch(() => ({
+    success: false,
+    message: "Invalid response from server.",
+  }));
+
+  if (!response.ok) {
+    const error = new Error(
+      data.message || `Resume upload failed (${response.status})`
+    );
+
+    error.status = response.status;
+    error.data = data;
+
+    throw error;
+  }
+
+  return data;
+}
+
