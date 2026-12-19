@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { Users, Award, Lock, ClipboardPaste } from "lucide-react";
 import { ConsoleButton, ConsoleFilterTabs, ConsoleSearch } from "../../../components/console/ConsoleUI";
+import Pagination from "../student-directory/Pagination";
 import { formatCTC, getDeptLabel } from "../../../utils/drives";
 
 const SELECTION_BADGE = {
@@ -36,6 +37,8 @@ export default function CandidateRosterTable({
 }) {
   const [activeSubTab, setActiveSubTab] = useState("eligible");
   const [searchFilter, setSearchFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
 
   const filteredEligible = useMemo(
     () => filterByQuery(eligibleStudents.filter(s => activeSubTab === "ineligible" ? !s.isEligible : s.isEligible), searchFilter),
@@ -47,6 +50,11 @@ export default function CandidateRosterTable({
     [placedStudents, searchFilter]
   );
 
+  const activeRows = activeSubTab !== "placed" ? filteredEligible : filteredPlaced;
+  const totalPages = Math.max(1, Math.ceil(activeRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedRows = activeRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   const tabs = [
     { key: "eligible", label: "Eligible", count: eligibleStudents.filter(s => s.isEligible).length, icon: <Users className="w-4 h-4" /> },
     { key: "ineligible", label: "Ineligible", count: eligibleStudents.filter(s => !s.isEligible).length, icon: <Users className="w-4 h-4" /> },
@@ -55,16 +63,16 @@ export default function CandidateRosterTable({
 
   return (
     <section className="console-section p-4 space-y-4">
-      <ConsoleFilterTabs label="Candidate roster views" items={tabs} value={activeSubTab} onChange={setActiveSubTab} />
+      <ConsoleFilterTabs label="Candidate roster views" items={tabs} value={activeSubTab} onChange={tab => { setActiveSubTab(tab); setCurrentPage(1); }} />
       {cohortLabel && <p className="text-xs text-gray-500">{cohortLabel}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <ConsoleSearch label="Search drive candidates" value={searchFilter} onChange={setSearchFilter} placeholder="Search name, PRN or department…" />
+          <ConsoleSearch label="Search drive candidates" value={searchFilter} onChange={value => { setSearchFilter(value); setCurrentPage(1); }} placeholder="Search name, PRN or department…" />
           <ConsoleButton onClick={onRefresh} disabled={isLoading}>Refresh roster</ConsoleButton>
         </div>
         <span className="text-xs text-gray-500 tabular-nums">
-          Showing {activeSubTab !== "placed" ? filteredEligible.length : filteredPlaced.length} records
+          Showing {activeRows.length} records
         </span>
       </div>
 
@@ -95,7 +103,7 @@ export default function CandidateRosterTable({
                   </td>
                 </tr>
               ) : (
-                filteredEligible.map((student) => {
+                pagedRows.map((student) => {
                   const prn = student.PRN || student.prn;
                   const cgpa = student.CGPA ?? student.cgpa;
                   const tenth = student.tenthPercentage != null ? `${student.tenthPercentage}%` : "—";
@@ -124,9 +132,16 @@ export default function CandidateRosterTable({
                           {student.isExceptionApproved ? "TPO exception approved" : student.isEligible ? "Eligible" : "Ineligible"}
                         </span>
 
-                        {!student.isEligible && <><ul className="text-left font-sans font-normal mt-2">{student.reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul><button onClick={() => onResolveEligibility(student)} disabled={isLoading} className="underline mt-2 text-xs font-sans">Review eligibility</button></>}
-                        {student.isExceptionApproved && <ul className="text-left font-sans font-normal mt-2">{student.failedCriteria?.map(reason => <li key={reason}>Waived: {reason}</li>)}</ul>}
-                        {(!student.isEligible || student.isExceptionApproved) && <button onClick={() => onException(student)} disabled={isLoading} className="block underline mt-2 text-xs font-sans">{student.isExceptionApproved ? "Manage exception" : "Approve participation exception…"}</button>}
+                        {!student.isEligible && <ul className="text-left font-sans font-normal mt-2">{student.reasons?.map((reason, idx) => <li key={`${idx}-${reason}`}>{reason}</li>)}</ul>}
+                        {student.isActive === false ? (
+                          <span className="block mt-2 text-xs font-sans font-normal text-gray-500">Inactive account</span>
+                        ) : (
+                          <>
+                            {!student.isEligible && <button type="button" onClick={() => onResolveEligibility(student)} disabled={isLoading} className="underline mt-2 text-xs font-sans">Review eligibility</button>}
+                            {student.isExceptionApproved && <ul className="text-left font-sans font-normal mt-2">{student.failedCriteria?.map((reason, idx) => <li key={`${idx}-${reason}`}>Waived: {reason}</li>)}</ul>}
+                            {(!student.isEligible || student.isExceptionApproved) && <button type="button" onClick={() => onException(student)} disabled={isLoading} className="block underline mt-2 text-xs font-sans">{student.isExceptionApproved ? "Manage exception" : "Approve participation exception…"}</button>}
+                          </>
+                        )}
                       </td>
                     </tr>
                   );
@@ -167,20 +182,19 @@ export default function CandidateRosterTable({
                     <td colSpan="6" className="py-10 text-center text-gray-500">
                       {placedStudents.length ? "No selections match your search." : "No selections recorded yet for this recruitment drive."}
                       <div className="mt-3">
-                        <button
-                          type="button"
+                        <ConsoleButton
+                          variant="primary"
                           onClick={onOpenBulkPrnModal}
                           disabled={!canRecord}
-                          className="text-xs font-bold text-[#111827] bg-[#FECC00] hover:bg-[#E5B800] px-3.5 py-1.5 rounded cursor-pointer shadow-xs inline-flex items-center gap-1.5"
                         >
                           <ClipboardPaste className="w-3.5 h-3.5" />
                           <span>Record recruiter selections</span>
-                        </button>
+                        </ConsoleButton>
                       </div>
                     </td>
                   </tr>
                 ) : (
-                  filteredPlaced.map((student) => {
+                  pagedRows.map((student) => {
                     const prn = student.PRN || student.prn;
                     const status = student.status || "SELECTED";
                     const badgeClass = SELECTION_BADGE[status] || SELECTION_BADGE.SELECTED;
@@ -202,14 +216,14 @@ export default function CandidateRosterTable({
                             {status.replaceAll("_", " ")}
 
                           </span>
-                          {status === "SELECTED" && <select aria-label={`Offer status for ${prn}`} value="" disabled={Boolean(updatingSelection)} onChange={e => onOfferStatus(student, e.target.value)} className="block border rounded p-1 mt-2"><option value="" disabled>Update offer…</option><option value="OFFER_ACCEPTED">Offer accepted</option><option value="OFFER_DECLINED">Offer declined</option></select>}
+                          {status === "SELECTED" && <select aria-label={`Offer status for ${prn}`} value="" disabled={Boolean(updatingSelection)} onChange={e => onOfferStatus(student, e.target.value)} className="console-select block mt-2"><option value="" disabled>Update offer…</option><option value="OFFER_ACCEPTED">Offer accepted</option><option value="OFFER_DECLINED">Offer declined</option></select>}
                         </td>
                         <td className="py-3 px-3 text-center font-mono">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded">
                             <Lock className="w-3 h-3 text-amber-800" />
                             OFFICIAL SELECTION RETAINED
                           </span>
-                          <button onClick={() => onCorrectSelection(student)} disabled={isLoading || Boolean(updatingSelection)} className="block underline mt-2 text-xs font-sans mx-auto">Correct selection…</button>
+                          <button type="button" onClick={() => onCorrectSelection(student)} disabled={isLoading || Boolean(updatingSelection)} className="block underline mt-2 text-xs font-sans mx-auto">Correct selection…</button>
                         </td>
                       </tr>
                     );
@@ -219,6 +233,16 @@ export default function CandidateRosterTable({
             </table>
           </div>
         </div>
+      )}
+      {activeRows.length > pageSize && (
+        <Pagination
+          currentPage={safePage}
+          totalPages={totalPages}
+          totalItems={activeRows.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          recordLabel={activeSubTab === "placed" ? "selections" : "candidates"}
+        />
       )}
     </section>
   );

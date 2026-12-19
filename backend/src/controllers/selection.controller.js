@@ -482,6 +482,13 @@ async function bulkCreateSelections(req, res) {
           selectionId: created.id,
         });
       } catch (e) {
+        const bulkFailures = {
+          STUDENT_INACTIVE: ["STUDENT_INACTIVE", "Inactive students cannot be selected."],
+          DRIVE_CLOSED: ["DRIVE_CLOSED", "Cannot create selections for a cancelled drive."],
+          COMPANY_INACTIVE: ["COMPANY_INACTIVE", "The drive's company is inactive."],
+          JOB_ROLE_COMPANY_MISMATCH: ["JOB_ROLE_COMPANY_MISMATCH", "The drive job role must belong to the same company as the drive."],
+        };
+
         if (
           e.code === "P2002" ||
           e.code === "OFFICIAL_SELECTION_EXISTS"
@@ -493,14 +500,9 @@ async function bulkCreateSelections(req, res) {
             message:
               "Student already has an official selection.",
           });
-        } else if (e.code === "STUDENT_INACTIVE") {
-          results.push({
-            prn,
-            status: "FAILED",
-            code: "STUDENT_INACTIVE",
-            message:
-              "Inactive students cannot be selected.",
-          });
+        } else if (bulkFailures[e.code]) {
+          const [code, message] = bulkFailures[e.code];
+          results.push({ prn, status: "FAILED", code, message });
         } else if (e.code === "NOT_ELIGIBLE") {
           results.push({
             prn,
@@ -804,17 +806,11 @@ async function previewSelections(req, res) {
         continue;
       }
 
-      // 20. Ignore voided historical selections
-      const studentForEligibility = {
-        ...student,
-        selection: null,
-      };
-
       const isExceptionApproved = exceptionStudentIds.has(student.id);
 
-      // 21. Evaluate eligibility
+      // 20. Evaluate eligibility
       const evaluation = evaluateStudentEligibility(
-        studentForEligibility,
+        student,
         drive.eligibilityCriteria,
         eligibleBranchIds,
         eligibleYears,

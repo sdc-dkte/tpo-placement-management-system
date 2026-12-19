@@ -366,10 +366,10 @@ export default function StudentFormModal({
                 </select>
               </div>
 
-              <div>
-                <span className="block text-xs font-medium text-gray-700 mb-1">
+              <fieldset>
+                <legend className="block text-xs font-medium text-gray-700 mb-1">
                   Academic Pathway *
-                </span>
+                </legend>
                 <div className="grid grid-cols-2 gap-2 mt-0.5">
                   <button
                     type="button"
@@ -396,7 +396,7 @@ export default function StudentFormModal({
                     Diploma
                   </button>
                 </div>
-              </div>
+              </fieldset>
             </div>
           </div>
 

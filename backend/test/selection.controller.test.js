@@ -1906,6 +1906,35 @@ test("preview and bulk selection: 2-letter institutional PRN format is accepted"
   assert.equal(bulkRes.body.data.results[0].status, "SUCCESS");
 });
 
+test("bulk selection: mid-loop drive cancellation returns DRIVE_CLOSED instead of INTERNAL_ERROR", async () => {
+  const realTransaction = prismaRef.$transaction;
+  let calls = 0;
+  prismaRef.$transaction = async (fn) => {
+    calls += 1;
+    if (calls === 2) {
+      db.tables.placementDrive.find(d => d.id === 1).status = "CANCELLED";
+    }
+    return realTransaction(fn);
+  };
+
+  try {
+    const bulkRes = await createBulkSelections({
+      driveId: 1,
+      packageLPA: 10,
+      prns: ["24UCS001", "24UCS003"],
+    });
+
+    assert.equal(bulkRes.status, 200);
+    assert.equal(bulkRes.body.data.successful, 1);
+    assert.equal(bulkRes.body.data.failed, 1);
+    assert.equal(bulkRes.body.data.results[0].status, "SUCCESS");
+    assert.equal(bulkRes.body.data.results[1].status, "FAILED");
+    assert.equal(bulkRes.body.data.results[1].code, "DRIVE_CLOSED");
+  } finally {
+    prismaRef.$transaction = realTransaction;
+  }
+});
+
 // ------------------------------------------------------------------
 // 11, 12, 13. Detail and offer status
 // ------------------------------------------------------------------

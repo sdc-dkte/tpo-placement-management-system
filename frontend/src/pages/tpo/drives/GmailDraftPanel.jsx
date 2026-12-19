@@ -1,7 +1,7 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AuthContext } from "../../../context/authContextInstance";
 import { getAllEligibleStudentsForDriveApi } from "../../../api/drives";
-import { prepareGmailDrafts } from "../../../utils/gmailDrafts";
+import { isEmailAddress, prepareGmailDrafts, renderDriveTemplate } from "../../../utils/gmailDrafts";
 import { formatCTC, formatDriveDate } from "../../../utils/drives";
 
 export default function GmailDraftPanel({ drive, subject, body, isEditing, rosterRevision = 0 }) {
@@ -12,26 +12,56 @@ export default function GmailDraftPanel({ drive, subject, body, isEditing, roste
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState([]);
   const [approved, setApproved] = useState(false);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
+  }, []);
   // Prepared URLs stay tied to the exact reviewed content and drive revision.
   const fingerprint = JSON.stringify([drive, subject, body, sender, rosterRevision]);
   const current = plan?.fingerprint === fingerprint ? plan : null;
+  useEffect(() => {
+    setOpened([]);
+    setApproved(false);
+  }, [fingerprint]);
   const prepare = async () => {
     if (busy) return;
     if (opened.length && !window.confirm("Some batches have already been opened in Gmail. Preparing again resets this list and may produce duplicate drafts if you open them again. Continue?")) return;
+    const trimmedSender = sender.trim();
+    const values = {
+      company: drive.company?.name || drive.companyName || "Recruiting partner",
+      role: drive.jobRole?.title || drive.jobRoleTitle || drive.title,
+      ctc: formatCTC(drive.packageLPA),
+      date: formatDriveDate(drive.driveDate, "Date to be announced"),
+      venue: drive.venue || "Venue to be announced",
+      deadline: formatDriveDate(drive.applicationDeadline, "Deadline to be announced"),
+    };
+    try {
+      if (!isEmailAddress(trimmedSender)) throw new Error("Enter the Gmail / Google Workspace account you will send from.");
+      const renderedSubject = renderDriveTemplate(subject, values);
+      const renderedBody = renderDriveTemplate(body, values);
+      if (!renderedSubject.trim() || /[\r\n]/.test(renderedSubject)) throw new Error("Enter a subject on one line.");
+      if (!renderedBody.trim()) throw new Error("Enter an email body.");
+    } catch (err) {
+      setError(err.message);
+      return;
+    }
+    const seq = ++requestSeqRef.current;
     setBusy(true); setError(null); setPlan(null); setApproved(false); setOpened([]);
     try {
       const response = await getAllEligibleStudentsForDriveApi(drive.id, { statusFilter: "eligible_only" });
-      const prepared = prepareGmailDrafts({ students: response.data || [], sender: sender.trim(), subject, body, values: {
-        company: drive.company?.name || drive.companyName || "Recruiting partner",
-        role: drive.jobRole?.title || drive.jobRoleTitle || drive.title,
-        ctc: formatCTC(drive.packageLPA),
-        date: formatDriveDate(drive.driveDate, "Date to be announced"),
-        venue: drive.venue || "Venue to be announced",
-        deadline: formatDriveDate(drive.applicationDeadline, "Deadline to be announced"),
-      } });
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+      const prepared = prepareGmailDrafts({ students: response.data || [], sender: trimmedSender, subject, body, values });
       setPlan({ ...prepared, fingerprint });
-    } catch (err) { setError(err.message || "Could not prepare Gmail batches."); }
-    finally { setBusy(false); }
+    } catch (err) {
+      if (mountedRef.current && seq === requestSeqRef.current) setError(err.message || "Could not prepare Gmail batches.");
+    } finally {
+      if (mountedRef.current && seq === requestSeqRef.current) setBusy(false);
+    }
   };
   return <div className="border-t pt-4 space-y-3 text-sm">
     <h3 className="font-bold">Open email drafts in Gmail</h3>

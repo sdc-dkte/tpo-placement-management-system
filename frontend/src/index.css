@@ -86,7 +86,9 @@ dialog::backdrop {
 
 .console-button:focus-visible,
 .console-filter-tab:focus-visible,
-.console-form button:focus-visible {
+.console-form button:focus-visible,
+.console-page button:focus-visible,
+.console-page a:focus-visible {
   outline: 2px solid #111827;
   outline-offset: 3px;
 }
@@ -101,7 +103,7 @@ dialog::backdrop {
 }
 .console-table th { letter-spacing: .04em; text-transform: uppercase; }
 .console-dialog { border-radius: 6px; border-color: #e5e7eb; }
-.console-form input:not([type="checkbox"]):not([type="radio"]),
+.console-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .console-form select,
 .console-form textarea {
   border-radius: 4px;

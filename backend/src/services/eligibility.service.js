@@ -344,6 +344,7 @@ const getEligibleStudentsForDrive = async (driveId, options = {}) => {
             twelfthPercentage: student.twelfthPercentage,
             diplomaPercentage: student.diplomaPercentage,
             activeBacklogs: student.activeBacklogs,
+            isActive: isAccountActive,
             isPlaced: Boolean(student.selections?.length),
             isEligible: evaluation.isEligible,
             reasons: evaluation.reasons,

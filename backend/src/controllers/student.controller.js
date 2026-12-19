@@ -661,6 +661,7 @@ const getStudents = async (req, res) => {
                 ...details,
                 name: user.name,
                 email: user.email,
+                isActive: user.isActive,
                 placementStatus: selection
                     ? selection.status
                     : "NOT_SELECTED",

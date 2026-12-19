@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import {
   getDriveByIdApi,
-  getEligibleStudentsForDriveApi,
   getAllEligibleStudentsForDriveApi,
   updateDriveStatusApi,
   bulkCreateSelectionsApi,
@@ -20,6 +19,7 @@ import {
 } from "../../../api/drives";
 import {
   ALLOWED_STATUS_TRANSITIONS,
+  DRIVE_STATUS_META,
   formatCTC,
   formatDriveDate,
   getDeptLabel,
@@ -44,7 +44,11 @@ const mapSelectionRow = (s) => ({
   status: s.status,
 });
 
-const csvCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+const csvCell = (val) => {
+  const raw = String(val ?? "");
+  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
 
 export default function TpoDriveDetailPage() {
   const { driveId } = useParams();
@@ -66,11 +70,13 @@ export default function TpoDriveDetailPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [rosterRevision, setRosterRevision] = useState(0);
   const [updatingSelection, setUpdatingSelection] = useState(null);
+  const [isOutreachOpen, setIsOutreachOpen] = useState(false);
   const [retry, setRetry] = useState(0);
 
   const activeDriveId = useRef(driveId);
   const driveGeneration = useRef(0);
   const refreshSequence = useRef(0);
+  const updatingSelectionRef = useRef(false);
   useLayoutEffect(() => {
     activeDriveId.current = driveId;
     driveGeneration.current += 1;
@@ -87,6 +93,7 @@ export default function TpoDriveDetailPage() {
     setIsUpdatingStatus(false);
     setEligibilityTarget(null); setExceptionTarget(null); setCorrectionTarget(null);
     setIsBulkPrnOpen(false); setEditingDrive(false); setFeedback(null);
+    setIsOutreachOpen(false);
 
     Promise.all([
       getDriveByIdApi(driveId),
@@ -112,7 +119,7 @@ export default function TpoDriveDetailPage() {
   }, [driveId, retry]);
 
   const refreshRosters = async () => {
-    if (String(drive.id) !== String(activeDriveId.current)) return;
+    if (!drive?.id || String(drive.id) !== String(activeDriveId.current)) return null;
     const generation = driveGeneration.current;
     const sequence = ++refreshSequence.current;
     const isCurrent = () => generation === driveGeneration.current && sequence === refreshSequence.current;
@@ -123,27 +130,38 @@ export default function TpoDriveDetailPage() {
         getAllEligibleStudentsForDriveApi(drive.id, { statusFilter: "all" }),
         getDriveSelectionsApi(drive.id),
       ]);
-      if (!isCurrent()) return;
-      setEligibleStudents(eligibleRes?.data || []);
+      if (!isCurrent()) return null;
+      const nextEligible = eligibleRes?.data || [];
+      setEligibleStudents(nextEligible);
       setPlacedStudents((selectionsRes?.data || []).map(mapSelectionRow));
+      return nextEligible;
     } catch (err) {
       if (isCurrent()) setRosterError(`Roster could not be refreshed: ${err.message}. Previously loaded rows may be out of date.`);
+      return null;
     } finally {
       if (isCurrent()) setRefreshing(false);
     }
   };
 
   const handleOfferStatus = async (student, status) => {
-    if (updatingSelection) return;
+    if (updatingSelectionRef.current || !drive?.id) return;
     if (!window.confirm(`Record ${status.replaceAll("_", " ").toLowerCase()} for ${student.name}? The official selection stays on record. Use Correct selection only to fix an erroneous entry.`)) return;
+    const generation = driveGeneration.current;
+    const isCurrent = () => generation === driveGeneration.current;
+    updatingSelectionRef.current = true;
     setUpdatingSelection(student.id);
     try {
       await updateSelectionStatusApi(student.id, status);
+      if (!isCurrent()) return;
       setPlacedStudents(prev => prev.map(s => s.id === student.id ? { ...s, status } : s));
       setFeedback({ type: "success", text: "Offer status saved." });
       await refreshRosters();
-    } catch (err) { setFeedback({ type: "error", text: err.message }); }
-    finally { setUpdatingSelection(null); }
+    } catch (err) {
+      if (isCurrent()) setFeedback({ type: "error", text: err.message });
+    } finally {
+      updatingSelectionRef.current = false;
+      if (isCurrent()) setUpdatingSelection(null);
+    }
   };
 
   const handleStatusChange = async (newStatus) => {
@@ -151,6 +169,12 @@ export default function TpoDriveDetailPage() {
     if (
       newStatus === "CANCELLED" &&
       !window.confirm("Cancel this recruitment drive? Cancelled drives cannot be reopened.")
+    ) {
+      return;
+    }
+    if (
+      newStatus === "COMPLETED" &&
+      !window.confirm("Mark this recruitment drive as completed? Completed drives cannot be reopened.")
     ) {
       return;
     }
@@ -217,9 +241,13 @@ export default function TpoDriveDetailPage() {
   };
 
   const handleConfirmBulkPlacements = async ({ entries, onProgress }) => {
+    const generation = driveGeneration.current;
     const summary = await recordSelectionBatches(entries, batch => bulkCreateSelectionsApi({ driveId: drive.id, ...batch }), onProgress);
+    if (generation !== driveGeneration.current) return summary;
     await refreshRosters();
-    setFeedback({ type: summary.failed || summary.unresolved ? "error" : "success", text: `Selections: ${summary.successful} recorded, ${summary.skipped} skipped, ${summary.failed} blocked, ${summary.unresolved} unconfirmed/not submitted.` });
+    if (generation === driveGeneration.current) {
+      setFeedback({ type: summary.failed || summary.unresolved ? "error" : "success", text: `Selections: ${summary.successful} recorded, ${summary.skipped} skipped, ${summary.failed} blocked, ${summary.unresolved} unconfirmed/not submitted.` });
+    }
     return summary;
   };
 
@@ -243,9 +271,9 @@ export default function TpoDriveDetailPage() {
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to Drives</span>
         </button>
-        <div className="p-4 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
+        <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-          <span>{error || "Placement drive not found."}</span><button onClick={() => setRetry(n => n + 1)} className="underline">Retry</button>
+          <span>{error || "Placement drive not found."}</span><button type="button" onClick={() => setRetry(n => n + 1)} className="underline">Retry</button>
         </div>
       </div>
     );
@@ -283,6 +311,7 @@ export default function TpoDriveDetailPage() {
 
       {feedback && (
         <div
+          role={feedback.type === "error" ? "alert" : "status"}
           className={`p-3 rounded text-xs flex items-center justify-between gap-2 border ${
             feedback.type === "error"
               ? "bg-red-50 border-red-200 text-red-800"
@@ -324,7 +353,7 @@ export default function TpoDriveDetailPage() {
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 font-mono">
               <span className="flex items-center gap-1 font-sans text-gray-600">
-                <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                <Calendar className="w-3.5 h-3.5 text-gray-500" />
                 {formatDriveDate(drive.driveDate, "Schedule Pending")}
               </span>
               <span>•</span>
@@ -345,7 +374,7 @@ export default function TpoDriveDetailPage() {
 
         <div className="flex items-center gap-4 self-end md:self-center">
           <div className="text-right">
-            <span className="text-[10px] text-gray-400 uppercase font-semibold block">
+            <span className="text-[10px] text-gray-500 uppercase font-semibold block">
               Eligible Pool
             </span>
             <span className="text-2xl font-bold font-mono text-[#111827] tabular-nums">
@@ -356,19 +385,20 @@ export default function TpoDriveDetailPage() {
           <div className="w-px h-8 bg-[#E5E7EB]" />
 
           <div className="flex flex-col gap-1 items-end">
-            <span className="text-[10px] text-gray-400 uppercase font-semibold">Drive Status</span>
+            <span className="text-[10px] text-gray-500 uppercase font-semibold">Drive Status</span>
             <select
+              aria-label="Drive status"
               value={drive.status}
               onChange={(e) => handleStatusChange(e.target.value)}
               disabled={isUpdatingStatus || transitions.length === 0}
               className="console-select disabled:bg-slate-100 disabled:text-gray-500"
             >
               <option value={drive.status}>
-                {drive.status} {transitions.length === 0 ? "(Terminal)" : "(Current)"}
+                {DRIVE_STATUS_META[drive.status]?.label || drive.status} {transitions.length === 0 ? "(Terminal)" : "(Current)"}
               </option>
               {transitions.map((next) => (
                 <option key={next} value={next}>
-                  Move to {next}
+                  Move to {DRIVE_STATUS_META[next]?.label || next}
                 </option>
               ))}
             </select>
@@ -376,7 +406,7 @@ export default function TpoDriveDetailPage() {
         </div>
       </div>
 
-      {rosterError && <div role="alert" className="p-3 bg-red-50 text-red-800 text-sm">{rosterError} <button disabled={refreshing} onClick={refreshRosters} className="underline">Retry roster</button></div>}
+      {rosterError && <div role="alert" className="p-3 bg-red-50 text-red-800 text-sm">{rosterError} <button type="button" disabled={refreshing} onClick={refreshRosters} className="underline">Retry roster</button></div>}
       <CandidateRosterTable
         eligibleStudents={eligibleStudents}
         placedStudents={placedStudents}
@@ -392,13 +422,12 @@ export default function TpoDriveDetailPage() {
         onOpenBulkPrnModal={() => setIsBulkPrnOpen(true)}
       />
 
-      <details className="console-section p-4"><summary className="cursor-pointer text-sm font-semibold">Email students via Gmail</summary><EmailOutreachCard drive={drive} rosterRevision={rosterRevision} eligibleCount={eligibleStudents.filter(s => s.isEligible).length} /></details>
+      <details className="console-section p-4" open={isOutreachOpen} onToggle={(e) => setIsOutreachOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold">Email students via Gmail</summary>{isOutreachOpen && <div className="mt-4"><EmailOutreachCard embedded drive={drive} rosterRevision={rosterRevision} eligibleCount={eligibleStudents.filter(s => s.isEligible).length} /></div>}</details>
       {exceptionTarget && <EligibilityExceptionModal drive={drive} student={exceptionTarget} onClose={() => setExceptionTarget(null)} onSaved={async text => { await refreshRosters(); setFeedback({ type: "success", text }); }} />}
       {correctionTarget && <SelectionCorrectionModal selection={correctionTarget} onClose={() => setCorrectionTarget(null)} onSaved={async text => { await refreshRosters(); setFeedback({ type: "success", text }); }} />}
       {eligibilityTarget && <ResolveEligibilityModal student={eligibilityTarget} onClose={() => setEligibilityTarget(null)} onEditCriteria={() => { setEligibilityTarget(null); setEditingDrive(true); }} onReviewSelection={id => { setEligibilityTarget(null); navigate(`/drives/${id}`); }} onSaved={async student => {
-        await refreshRosters();
-        const res = await getEligibleStudentsForDriveApi(drive.id, { statusFilter: "all", search: student.PRN, limit: 100 });
-        const updated = res.data.find(row => row.studentId === student.id);
+        const nextEligible = await refreshRosters();
+        const updated = nextEligible?.find(row => row.studentId === student.id);
         setFeedback({ type: updated?.isEligible ? "success" : "error", text: updated?.isEligible ? `${student.name} is now eligible for this drive.` : `Student details saved. ${updated?.reasons?.join(" ") || "Eligibility could not be confirmed; refresh the roster."}` });
       }} />}
 

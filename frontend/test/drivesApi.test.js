@@ -31,6 +31,8 @@ test("drive actions use merged backend routes and propagate stale-version errors
     assert.deepEqual(calls[4].body, { action: "VOID", reasonCode: "DATA_ENTRY_ERROR", expectedVersion: 3 });
     await api.previewSelectionsApi({ driveId: "2", packageLPA: "9", prns: ["24UIT123"] });
     assert.deepEqual(calls[5], { url: "/api/v1/selections/preview", method: "POST", body: { driveId: 2, packageLPA: 9, prns: ["24UIT123"] } });
+    await api.getDriveEmailCampaignsApi(9);
+    assert.deepEqual(calls[6], { url: "/api/v1/email-campaigns?driveId=9&status=DRAFT&limit=100", method: "GET", body: undefined });
     await assert.rejects(api.correctSelectionApi(7, { action: "VOID", reasonCode: "DATA_ENTRY_ERROR", expectedVersion: 2 }), error => error.status === 409 && error.data.error.code === "STALE_SELECTION_VERSION");
   } finally {
     globalThis.fetch = originalFetch;

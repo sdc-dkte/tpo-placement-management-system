@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -6,7 +6,7 @@ import {
   Loader2,
   AlertCircle,
 } from "lucide-react";
-import { getAllDrivesApi, getAllSelectionsApi } from "../../api/drives";
+import { getAllDrivesApi } from "../../api/drives";
 import { getDashboardOverviewApi } from "../../api/students";
 import {
   DRIVE_STATUS_META,
@@ -46,22 +46,31 @@ export default function TpoDrivesPage() {
   const [ctcRange, setCtcRange] = useState("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSelectionModalOpen, setIsSelectionModalOpen] = useState(false);
+  const loadSequenceRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadDrives = useCallback(async () => {
+    const seq = ++loadSequenceRef.current;
     setIsLoading(true);
     setError(null);
     try {
-      const [drivesRes, overviewRes, selectionsRes] = await Promise.all([
+      const [drivesRes, overviewRes] = await Promise.all([
         getAllDrivesApi({ sortBy: "createdAt", sortOrder: "desc" }),
         getDashboardOverviewApi().catch(() => null),
-        getAllSelectionsApi().catch(() => null),
       ]);
+      if (!mountedRef.current || seq !== loadSequenceRef.current) return;
 
-      // Drive relation counts include voided history. The selections endpoint
-      // returns only active official records, including genuine offer declines.
-      const selectionCounts = new Map();
-      for (const selection of selectionsRes?.data || []) selectionCounts.set(selection.driveId, (selectionCounts.get(selection.driveId) || 0) + 1);
-      const drivesList = (drivesRes.data || []).map(drive => ({ ...drive, selectionsCount: selectionsRes ? selectionCounts.get(drive.id) || 0 : null }));
+      const drivesList = (drivesRes.data || []).map((drive) => ({
+        ...drive,
+        selectionsCount: drive.selectionsCount ?? null,
+      }));
       setDrives(drivesList);
 
       const ongoingCount = drivesList.filter((d) => d.status === "ONGOING").length;
@@ -72,9 +81,13 @@ export default function TpoDrivesPage() {
         placedStudents: overviewRes?.data?.placedStudents ?? null,
       });
     } catch (err) {
-      setError(err.message || "Failed to load placement drives.");
+      if (mountedRef.current && seq === loadSequenceRef.current) {
+        setError(err.message || "Failed to load placement drives.");
+      }
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && seq === loadSequenceRef.current) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
@@ -126,13 +139,13 @@ export default function TpoDrivesPage() {
     <main className="console-page">
       <ConsolePageHeader title="Placement drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, student eligibility and official selections." busy={isLoading} actions={<>
         <ConsoleButton onClick={loadDrives} disabled={isLoading}>Refresh drives</ConsoleButton>
-        <ConsoleButton disabled={isLoading || !drives.some(drive => drive.status !== "CANCELLED")} onClick={() => setIsSelectionModalOpen(true)}>Preview selections</ConsoleButton>
+        <ConsoleButton disabled={isLoading || !drives.some(drive => drive.status !== "CANCELLED")} onClick={() => setIsSelectionModalOpen(true)}>Preview &amp; record selections</ConsoleButton>
         <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}><Plus className="h-4 w-4" />Create drive</ConsoleButton>
       </>} />
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-          <span>{error}</span><button onClick={loadDrives} disabled={isLoading} className="underline">Retry</button>
+          <span>{error}</span><button type="button" onClick={loadDrives} disabled={isLoading} className="underline">Retry</button>
         </div>
       )}
 
@@ -194,26 +207,20 @@ export default function TpoDrivesPage() {
                       : "No placement drives match your current filters."}
                     <div className="mt-3">
                       {drives.length === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setIsCreateModalOpen(true)}
-                          className="text-xs font-bold text-[#111827] bg-[#FECC00] hover:bg-[#E5B800] px-3.5 py-1.5 rounded cursor-pointer shadow-xs inline-flex items-center gap-1.5"
-                        >
+                        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}>
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Post New Drive</span>
-                        </button>
+                          <span>Create drive</span>
+                        </ConsoleButton>
                       ) : (
-                        <button
-                          type="button"
+                        <ConsoleButton
                           onClick={() => {
                             setActiveTab("all");
                             setSearchQuery("");
                             setCtcRange("all");
                           }}
-                          className="text-xs font-semibold text-[#111827] bg-slate-100 hover:bg-slate-200 px-3.5 py-1.5 rounded cursor-pointer"
                         >
-                          Clear Filters
-                        </button>
+                          Clear filters
+                        </ConsoleButton>
                       )}
                     </div>
                   </td>
@@ -259,7 +266,7 @@ export default function TpoDrivesPage() {
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.badgeClass}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                          <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
                           {statusMeta.label}
                         </span>
                       </td>
@@ -289,17 +296,19 @@ export default function TpoDrivesPage() {
 
       {isSelectionModalOpen && <BulkPrnPasteModal isOpen onClose={() => setIsSelectionModalOpen(false)} drives={drives} onSaved={loadDrives} />}
 
-      <CreateDriveModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onDriveCreated={(newDrive) => {
-          if (newDrive?.id) {
-            navigate(`/drives/${newDrive.id}`);
-          } else {
-            loadDrives();
-          }
-        }}
-      />
+      {isCreateModalOpen && (
+        <CreateDriveModal
+          isOpen
+          onClose={() => setIsCreateModalOpen(false)}
+          onDriveCreated={(newDrive) => {
+            if (newDrive?.id) {
+              navigate(`/drives/${newDrive.id}`);
+            } else {
+              loadDrives();
+            }
+          }}
+        />
+      )}
     </main>
   );
 }

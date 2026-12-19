@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { approveDriveExceptionApi, getStudentDriveEligibilityApi, revokeDriveExceptionApi } from "../../../api/drives";
 import { APPROVAL_REASONS, REVOCATION_REASONS, buildReasonPayload, requireExceptionContract } from "../../../utils/placementActions";
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
+import { useDialogModal } from "../../../hooks/useDialogModal";
 
 export default function EligibilityExceptionModal({ drive, student, onClose, onSaved }) {
   const dialogRef = useRef(null);
@@ -14,10 +15,8 @@ export default function EligibilityExceptionModal({ drive, student, onClose, onS
   const [retry, setRetry] = useState(0);
   const [needsReload, setNeedsReload] = useState(false);
   const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
+  useDialogModal(dialogRef);
   useEffect(() => {
-    dialogRef.current?.showModal();
-    dialogRef.current?.querySelector("h2")?.focus({ preventScroll: true });
-    if (dialogRef.current) dialogRef.current.scrollTop = 0;
     let active = true;
     setCurrent(null); setError(null); setReasonCode(""); setReasonDetails(""); resetDirty();
     getStudentDriveEligibilityApi(drive.id, student.studentId).then(res => {
@@ -64,6 +63,6 @@ export default function EligibilityExceptionModal({ drive, student, onClose, onS
         <button className={`console-button console-button-${revoking ? "danger" : "primary"}`} disabled={!reasonCode || (reasonCode === "OTHER" && !reasonDetails.trim())}>{busy ? "Saving…" : revoking ? "Revoke exception" : "Approve for this drive"}</button>
       </fieldset>
     </form>}
-    <div className="flex justify-between gap-3 mt-4"><button disabled={busy} onClick={requestClose} className="console-button console-button-secondary">Close</button>{(needsReload || (!current && error)) && <button disabled={busy} onClick={() => setRetry(value => value + 1)} className="console-button console-button-secondary">Reload eligibility</button>}</div>
+    <div className="flex justify-between gap-3 mt-4"><button type="button" disabled={busy} onClick={requestClose} className="console-button console-button-secondary">Close</button>{(needsReload || (!current && error)) && <button type="button" disabled={busy} onClick={() => setRetry(value => value + 1)} className="console-button console-button-secondary">Reload eligibility</button>}</div>
   </dialog>;
 }

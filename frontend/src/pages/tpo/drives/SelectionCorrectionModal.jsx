@@ -3,6 +3,7 @@ import { correctSelectionApi, getSelectionApi } from "../../../api/drives";
 import { CORRECTION_REASONS, buildCorrectionPayload, requireCorrectionContract } from "../../../utils/placementActions";
 import { formatCTC } from "../../../utils/drives";
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
+import { useDialogModal } from "../../../hooks/useDialogModal";
 
 export default function SelectionCorrectionModal({ selection, onClose, onSaved }) {
   const dialogRef = useRef(null);
@@ -15,10 +16,8 @@ export default function SelectionCorrectionModal({ selection, onClose, onSaved }
   const [confirmed, setConfirmed] = useState(false);
   const [retry, setRetry] = useState(0);
   const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
+  useDialogModal(dialogRef);
   useEffect(() => {
-    dialogRef.current?.showModal();
-    dialogRef.current?.querySelector("h2")?.focus({ preventScroll: true });
-    if (dialogRef.current) dialogRef.current.scrollTop = 0;
     let active = true;
     setRecord(null); setError(null); setConfirmed(false); resetDirty();
     getSelectionApi(selection.id).then(res => {
@@ -65,6 +64,6 @@ export default function SelectionCorrectionModal({ selection, onClose, onSaved }
       </form>}
       {!!record.correctionHistory?.length && <details className="text-xs mt-4"><summary className="cursor-pointer">Correction history ({record.correctionHistory.length})</summary><ul className="space-y-2 mt-2">{record.correctionHistory.map(item => <li key={item.id} className="border-t pt-2">{item.action} · {CORRECTION_REASONS.find(([code]) => code === item.reasonCode)?.[1] || item.reasonCode}{item.reasonDetails ? ` · ${item.reasonDetails}` : ""}<div>{item.performedBy?.name} · {new Date(item.createdAt).toLocaleString()}</div><div>{formatCTC(item.previousPackageLPA)} / {item.previousStatus?.replaceAll("_", " ")} → {item.action === "VOID" ? "Voided" : `${formatCTC(item.newPackageLPA)} / ${item.newStatus?.replaceAll("_", " ")}`}</div></li>)}</ul></details>}
     </>}
-    <div className="flex justify-between gap-3 mt-4"><button disabled={busy} onClick={requestClose} className="console-button console-button-secondary">Close</button>{(needsReload || (!record && error)) && <button disabled={busy} onClick={() => setRetry(value => value + 1)} className="console-button console-button-secondary">Reload selection</button>}</div>
+    <div className="flex justify-between gap-3 mt-4"><button type="button" disabled={busy} onClick={requestClose} className="console-button console-button-secondary">Close</button>{(needsReload || (!record && error)) && <button type="button" disabled={busy} onClick={() => setRetry(value => value + 1)} className="console-button console-button-secondary">Reload selection</button>}</div>
   </dialog>;
 }

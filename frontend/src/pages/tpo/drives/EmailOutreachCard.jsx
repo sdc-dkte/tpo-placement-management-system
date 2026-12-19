@@ -6,6 +6,7 @@ import {
   createEmailCampaignApi,
   updateEmailCampaignApi,
 } from "../../../api/drives";
+import { ConsoleButton } from "../../../components/console/ConsoleUI";
 import GmailDraftPanel from "./GmailDraftPanel";
 
 function buildDefaults() {
@@ -15,9 +16,14 @@ function buildDefaults() {
   };
 }
 
-export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevision = 0 }) {
+export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevision = 0, embedded = false }) {
   const savingRef = useRef(false);
-  const initialDefaults = buildDefaults(drive);
+  const driveIdRef = useRef(drive?.id);
+  useEffect(() => {
+    driveIdRef.current = drive?.id;
+    return () => { driveIdRef.current = null; };
+  }, [drive?.id]);
+  const initialDefaults = buildDefaults();
 
   const [campaign, setCampaign] = useState(null);
   const [subject, setSubject] = useState(initialDefaults.subject);
@@ -56,7 +62,7 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
   }, [hasUnsavedEdits, isSaving]);
 
   useEffect(() => {
-    const nextDefaults = buildDefaults(drive);
+    const nextDefaults = buildDefaults();
     setCampaign(null);
     setSubject(nextDefaults.subject);
     setBody(nextDefaults.body);
@@ -91,36 +97,42 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
     return () => {
       active = false;
     };
-    // Only reset/fetch when switching to a different drive or retrying load
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drive?.id, loadRetry]);
 
   const handleSaveDraft = async () => {
     if (!loaded || savingRef.current) return;
+    if (!subject.trim() || !body.trim()) {
+      setStatusMessage({ type: "error", text: "Subject and body cannot be empty." });
+      return;
+    }
+    const targetDriveId = drive?.id;
     savingRef.current = true;
     setIsSaving(true);
     setStatusMessage(null);
     try {
       if (campaign?.id) {
         const res = await updateEmailCampaignApi(campaign.id, { subject, body });
-        if (res?.data) setCampaign(res.data);
+        if (driveIdRef.current === targetDriveId && res?.data) setCampaign(res.data);
       } else {
-        const res = await createEmailCampaignApi({ driveId: drive.id, subject, body });
-        setCampaign(res.data);
+        const res = await createEmailCampaignApi({ driveId: targetDriveId, subject, body });
+        if (driveIdRef.current === targetDriveId) setCampaign(res.data);
       }
+      if (driveIdRef.current !== targetDriveId) return;
       setSaved({ subject, body });
       setIsEditing(false);
       setStatusMessage({ type: "success", text: "Outreach template saved in the placement portal." });
     } catch (err) {
-      setStatusMessage({ type: "error", text: err.message || "Failed to save draft." });
+      if (driveIdRef.current === targetDriveId) {
+        setStatusMessage({ type: "error", text: err.message || "Failed to save draft." });
+      }
     } finally {
       savingRef.current = false;
-      setIsSaving(false);
+      if (driveIdRef.current === targetDriveId) setIsSaving(false);
     }
   };
 
   return (
-    <section className="bg-white border border-[#E5E7EB] rounded p-5 space-y-4 shadow-xs">
+    <section className={embedded ? "space-y-4 pt-2 border-t border-[#E5E7EB]" : "bg-white border border-[#E5E7EB] rounded p-5 space-y-4"}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded bg-[#111827] text-[#FECC00] flex items-center justify-center">
@@ -172,8 +184,9 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
       {isEditing ? (
         <div className="p-3.5 bg-slate-50 border border-[#E5E7EB] rounded space-y-3">
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">Subject</label>
+            <label htmlFor="outreach-subject" className="block text-[11px] font-bold text-gray-700 mb-1">Subject</label>
             <input
+              id="outreach-subject"
               type="text"
               disabled={isSaving}
               value={subject}
@@ -183,8 +196,9 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">Body</label>
+            <label htmlFor="outreach-body" className="block text-[11px] font-bold text-gray-700 mb-1">Body</label>
             <textarea
+              id="outreach-body"
               rows={6}
               disabled={isSaving}
               value={body}
@@ -194,8 +208,7 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
           </div>
 
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
+            <ConsoleButton
               disabled={isSaving || !loaded}
               onClick={() => {
                 if (hasUnsavedEdits && !window.confirm("Discard unsaved email template changes?")) return;
@@ -203,19 +216,17 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
                 setBody(saved.body);
                 setIsEditing(false);
               }}
-              className="console-button console-button-secondary"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </ConsoleButton>
+            <ConsoleButton
+              variant="primary"
               onClick={handleSaveDraft}
               disabled={isSaving || !loaded}
-              className="px-4 py-1.5 bg-[#111827] text-white rounded text-xs font-bold hover:bg-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Save template</span>
-            </button>
+            </ConsoleButton>
           </div>
         </div>
       ) : (
@@ -255,8 +266,8 @@ export default function EmailOutreachCard({ drive, eligibleCount = 0, rosterRevi
         >
           Use default batch template
         </button>
-        <span className="text-[11px] text-gray-400 font-mono ml-auto">
-          Save template here, then open each prepared batch in Gmail.
+        <span className="text-[11px] text-gray-500 font-mono ml-auto">
+          {isEditing ? "Save template here, then open each prepared batch in Gmail." : "Prepare Gmail batches below to open BCC drafts."}
         </span>
       </div>
       <GmailDraftPanel drive={drive} rosterRevision={rosterRevision} subject={subject} body={body} isEditing={isEditing || isSaving || !loaded} />

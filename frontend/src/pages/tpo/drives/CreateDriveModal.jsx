@@ -1,5 +1,6 @@
 import { useUnsavedClose } from "../../../hooks/useUnsavedClose";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useDialogModal } from "../../../hooks/useDialogModal";
+import React, { useState, useEffect, useRef } from "react";
 import { X, Plus, Building2, GraduationCap, AlertCircle, Loader2 } from "lucide-react";
 import {
   getCompaniesForSelectApi,
@@ -17,7 +18,9 @@ const GRADUATION_YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1, CURR
 export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const dialogRef = useRef(null);
   const busyRef = useRef(false);
-  const { markDirty, resetDirty, requestClose } = useUnsavedClose(onClose, busyRef);
+  const quickAddBusyRef = useRef(false);
+  const { markDirty, requestClose } = useUnsavedClose(onClose, busyRef);
+  useDialogModal(dialogRef, isOpen);
   const companiesRef = useRef([]);
   const titleTouchedRef = useRef(false);
 
@@ -43,6 +46,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const [newCompanyName, setNewCompanyName] = useState("");
   const [isAddingRole, setIsAddingRole] = useState(false);
   const [newRoleTitle, setNewRoleTitle] = useState("");
+  const [isQuickAdding, setIsQuickAdding] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -50,42 +54,6 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const [setupRetry, setSetupRetry] = useState(0);
   const [rolesFailed, setRolesFailed] = useState(false);
   const [rolesRetry, setRolesRetry] = useState(0);
-
-  const resetForm = useCallback(() => {
-    resetDirty();
-    setSelectedCompanyId("");
-    setSelectedJobRoleId("");
-    setJobRoles([]);
-    setDriveTitle("");
-    titleTouchedRef.current = false;
-    setPackageLPA("");
-    setDriveDate("");
-    setVenue(DEFAULT_VENUE);
-    setMinCGPA("7.50");
-    setMaxBacklogs("0");
-    setMinTenth("60.00");
-    setMinTwelfthOrDip("65.00");
-    setSelectedDeptIds([]);
-    setGraduationYears([CURRENT_YEAR]);
-    setIsAddingCompany(false);
-    setNewCompanyName("");
-    setIsAddingRole(false);
-    setNewRoleTitle("");
-    setFormError(null);
-    setSetupFailed(false);
-    setRolesFailed(false);
-  }, [resetDirty]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen) {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-      resetForm();
-    }
-  }, [isOpen, resetForm]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,6 +108,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
           }
         } else {
           setSelectedJobRoleId("");
+          if (!titleTouchedRef.current) setDriveTitle("");
         }
       })
       .catch((err) => {
@@ -155,7 +124,9 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   }, [selectedCompanyId, rolesRetry]);
 
   const handleQuickAddCompany = async () => {
-    if (!newCompanyName.trim()) return;
+    if (!newCompanyName.trim() || quickAddBusyRef.current) return;
+    quickAddBusyRef.current = true;
+    setIsQuickAdding(true);
     setFormError(null);
     try {
       const res = await createCompanyQuickApi({ name: newCompanyName.trim() });
@@ -169,11 +140,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       }
     } catch (err) {
       setFormError(err.message || "Failed to create company.");
+    } finally {
+      quickAddBusyRef.current = false;
+      setIsQuickAdding(false);
     }
   };
 
   const handleQuickAddRole = async () => {
-    if (!newRoleTitle.trim() || !selectedCompanyId) return;
+    if (!newRoleTitle.trim() || !selectedCompanyId || quickAddBusyRef.current) return;
+    quickAddBusyRef.current = true;
+    setIsQuickAdding(true);
     setFormError(null);
     try {
       const res = await createJobRoleQuickApi(selectedCompanyId, {
@@ -192,6 +168,9 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       }
     } catch (err) {
       setFormError(err.message || "Failed to create job role.");
+    } finally {
+      quickAddBusyRef.current = false;
+      setIsQuickAdding(false);
     }
   };
 
@@ -245,6 +224,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       return;
     }
 
+    let driveDateIso = null;
+    if (driveDate) {
+      const parsedDate = new Date(driveDate);
+      if (!Number.isFinite(parsedDate.getTime())) {
+        setFormError("Please enter a valid drive date and time.");
+        return;
+      }
+      driveDateIso = parsedDate.toISOString();
+    }
+
     busyRef.current = true;
     setIsSubmitting(true);
     try {
@@ -254,7 +243,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
         jobRoleId: Number(selectedJobRoleId),
         title: driveTitle.trim(),
         packageLPA: parsedCTC,
-        driveDate: driveDate ? new Date(driveDate).toISOString() : null,
+        driveDate: driveDateIso,
         venue: venue.trim() || null,
         status: "UPCOMING",
         eligibility: {
@@ -281,10 +270,10 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   if (!isOpen) return null;
 
   const criteriaFields = [
-    { label: "Min. CGPA *", value: minCGPA, onChange: setMinCGPA, step: "0.01", max: "10", required: true },
-    { label: "Max Active Backlogs", value: maxBacklogs, onChange: setMaxBacklogs, step: "1", max: "10", required: true },
-    { label: "Min. 10th (SSC) %", value: minTenth, onChange: setMinTenth, step: "0.01", max: "100" },
-    { label: "Min. 12th / Diploma %", value: minTwelfthOrDip, onChange: setMinTwelfthOrDip, step: "0.01", max: "100" },
+    { key: "min-cgpa", label: "Min. CGPA *", value: minCGPA, onChange: setMinCGPA, step: "0.01", max: "10", required: true },
+    { key: "max-backlogs", label: "Max Active Backlogs", value: maxBacklogs, onChange: setMaxBacklogs, step: "1", max: "10", required: true },
+    { key: "min-tenth", label: "Min. 10th (SSC) %", value: minTenth, onChange: setMinTenth, step: "0.01", max: "100" },
+    { key: "min-twelfth-or-diploma", label: "Min. 12th / Diploma %", value: minTwelfthOrDip, onChange: setMinTwelfthOrDip, step: "0.01", max: "100" },
   ];
 
   return (
@@ -304,7 +293,7 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             <Plus className="w-4 h-4" />
           </div>
           <div>
-            <h2 id="create-drive-title" className="font-bold text-sm text-[#111827]">
+            <h2 id="create-drive-title" tabIndex={-1} className="font-bold text-sm text-[#111827]">
               Create placement drive
             </h2>
             <p className="text-[11px] text-gray-500 mt-0.5">
@@ -316,10 +305,11 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
           type="button"
           disabled={isSubmitting}
           onClick={requestClose}
-          className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-[#111827] rounded hover:bg-slate-100 cursor-pointer"
+          aria-label="Close dialog"
+          className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-[#111827] rounded hover:bg-slate-100 cursor-pointer"
           title="Close dialog"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -374,8 +364,9 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                   />
                   <button
                     type="button"
+                    disabled={isQuickAdding}
                     onClick={handleQuickAddCompany}
-                    className="px-3 py-1.5 bg-[#111827] text-white rounded text-xs font-semibold cursor-pointer"
+                    className="px-3 py-1.5 bg-[#111827] text-white rounded text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     Add
                   </button>
@@ -421,8 +412,9 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                   />
                   <button
                     type="button"
+                    disabled={isQuickAdding}
                     onClick={handleQuickAddRole}
-                    className="px-3 py-1.5 bg-[#111827] text-white rounded text-xs font-semibold cursor-pointer"
+                    className="px-3 py-1.5 bg-[#111827] text-white rounded text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     Add
                   </button>
@@ -479,14 +471,14 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                 <input
                   type="number"
                   step="0.01"
-                  min="0"
+                  min="0.01"
                   id="create-packageLPA" value={packageLPA}
                   onChange={(e) => setPackageLPA(e.target.value)}
                   required
                   placeholder="18.00"
                   className="w-full text-xs font-mono font-bold pl-7 pr-14 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none tabular-nums"
                 />
-                <span className="absolute right-3 top-2 text-gray-400 font-mono text-[11px]">LPA</span>
+                <span className="absolute right-3 top-2 text-gray-500 font-mono text-[11px]">LPA</span>
               </div>
             </div>
 
@@ -518,16 +510,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
               <span>2. Academic Eligibility</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {criteriaFields.map((f) => (
-                <div key={f.label}>
-                  <label htmlFor={`create-${f.label}`} className="block text-gray-700 font-semibold mb-1">{f.label}</label>
+                <div key={f.key}>
+                  <label htmlFor={`create-${f.key}`} className="block text-gray-700 font-semibold mb-1">{f.label}</label>
                   <input
                     type="number"
                     step={f.step}
                     min="0"
                     max={f.max}
-                    id={`create-${f.label}`} value={f.value}
+                    id={`create-${f.key}`} value={f.value}
                     onChange={(e) => f.onChange(e.target.value)}
                     required={f.required}
                     className="w-full text-xs font-mono font-bold px-3 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none tabular-nums"
@@ -536,29 +528,30 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
               ))}
             </div>
 
-            <div>
-              <p className="block text-gray-700 font-semibold mb-1">Graduation Year</p>
+            <fieldset>
+              <legend className="block text-gray-700 font-semibold mb-1">Graduation Year</legend>
               <div className="flex flex-wrap gap-3">{GRADUATION_YEARS.map(year => <label key={year} className="flex gap-1"><input type="checkbox" checked={graduationYears.includes(year)} onChange={e => setGraduationYears(prev => e.target.checked ? [...prev, year] : prev.filter(y => y !== year))} />{year}</label>)}</div>
-            </div>
+            </fieldset>
 
-            <div>
+            <fieldset>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-gray-700 font-semibold">Eligible Departments *</p>
+                <legend className="text-gray-700 font-semibold">Eligible Departments *</legend>
                 <div className="flex items-center gap-2 text-[10px]">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      markDirty();
                       setSelectedDeptIds(
                         selectedDeptIds.length === departments.length
                           ? []
                           : departments.map((d) => d.id)
-                      )
-                    }
+                      );
+                    }}
                     className="text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
                   >
                     {selectedDeptIds.length === departments.length ? "Clear" : "Select All"}
                   </button>
-                  <span className="text-gray-400">
+                  <span className="text-gray-500">
                     {selectedDeptIds.length}/{departments.length}
                   </span>
                 </div>
@@ -576,11 +569,11 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                       className="rounded border-gray-300 text-[#111827] focus:ring-0"
                     />
                     <span className="font-medium">{dept.name}</span>
-                    <span className="text-[10px] font-mono text-gray-400 ml-auto">({dept.code})</span>
+                    <span className="text-[10px] font-mono text-gray-500 ml-auto">({dept.code})</span>
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
             <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 leading-relaxed">
               <strong>DKTE Clause 4.2 Policy:</strong> Previously placed students are excluded from this drive's eligibility pool.

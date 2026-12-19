@@ -54,7 +54,7 @@ export const getMyDriveEligibilityApi = (driveId) =>
   apiClient(`/drives/${driveId}/eligibility/me`);
 
 export const getDriveEmailCampaignsApi = (driveId) =>
-  apiClient(`/email-campaigns?driveId=${driveId}`);
+  apiClient(`/email-campaigns?driveId=${driveId}&status=DRAFT&limit=100`);
 
 export const createEmailCampaignApi = (campaignData) =>
   apiClient("/email-campaigns", { method: "POST", body: campaignData });

@@ -7,7 +7,7 @@ export const DRIVE_STATUS_META = {
   ONGOING: {
     label: "Ongoing",
     badgeClass: "bg-blue-50 text-blue-800 border-blue-200",
-    dotClass: "bg-blue-600 animate-pulse",
+    dotClass: "bg-blue-600 animate-pulse motion-reduce:animate-none",
   },
   COMPLETED: {
     label: "Completed",

@@ -477,6 +477,7 @@ export default function StudentDirectoryPage() {
         {/* Action Feedback Notification Banner */}
         {actionFeedback && (
           <div
+            role={actionFeedback.type === "error" ? "alert" : "status"}
             className={`p-3 rounded text-xs flex items-center justify-between shadow-2xs animate-fadeIn border ${
               actionFeedback.type === "error"
                 ? "bg-rose-50 border-rose-200 text-rose-900"
@@ -507,22 +508,20 @@ export default function StudentDirectoryPage() {
 
         {/* Error Banner if API returned error */}
         {apiError && (
-          <div className="p-3.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
+          <div role="alert" className="p-3.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
               <span className="font-medium">{apiError}</span>
             </div>
-            <button
-              type="button"
+            <ConsoleButton
               onClick={() => {
                 fetchOverview();
                 fetchDepartments();
                 fetchStudents();
               }}
-              className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold text-[11px] hover:bg-rose-700 transition"
             >
               Retry API Call
-            </button>
+            </ConsoleButton>
           </div>
         )}
 

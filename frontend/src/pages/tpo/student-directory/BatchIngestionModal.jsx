@@ -470,8 +470,8 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
                   </span>
                 </div>
 
-                <div className="border border-[#E5E7EB] rounded overflow-hidden">
-                  <table className="w-full text-left border-collapse">
+                <div className="console-table-wrap">
+                  <table className="console-table min-w-[640px]">
                     <thead>
                       <tr className="bg-slate-50 border-b border-[#E5E7EB] text-[11px] font-semibold text-gray-500 uppercase h-8">
                         <th className="w-16 pl-3 py-1.5">Row #</th>

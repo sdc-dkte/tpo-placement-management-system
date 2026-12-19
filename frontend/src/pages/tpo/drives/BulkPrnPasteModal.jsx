@@ -39,7 +39,7 @@ export default function BulkPrnPasteModal({ isOpen, onClose, drive, drives = [],
     const dialog = dialogRef.current;
     if (!isOpen || !dialog) return;
     const opener = document.activeElement;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.querySelector("h2")?.focus({ preventScroll: true });
     return () => {
       requestState.revision++;
@@ -86,27 +86,41 @@ export default function BulkPrnPasteModal({ isOpen, onClose, drive, drives = [],
     if (busyRef.current || !valid || !currentPreview || !acknowledged) return;
     const entries = readySelectionEntries(currentPreview, request);
     if (!entries.length) return;
+    const version = requestState.revision;
+    const blockedPrns = currentPreview.results
+      .filter(row => row.outcome === "BLOCKED")
+      .map(row => row.prn.trim().toUpperCase());
     busyRef.current = true; setBusy(true); setError(null); setProgress("Saving selections…");
     setPreview(null); setAcknowledged(false);
     try {
-      const onProgress = (done, total) => setProgress(`Processed ${done} of ${total} students…`);
+      const onProgress = (done, total) => {
+        if (version === requestState.revision) setProgress(`Processed ${done} of ${total} students…`);
+      };
       const summary = onConfirmPlacements
         ? await onConfirmPlacements({ driveId: request.driveId, entries, onProgress })
         : await recordSelectionBatches(entries, batch => bulkCreateSelectionsApi({ driveId: request.driveId, ...batch }), onProgress);
+      if (version !== requestState.revision) return;
       setResult(summary);
-      setInput(summary.results.filter(row => !["SUCCESS", "SKIPPED"].includes(row.status)).map(row => row.prn).join("\n"));
+      const remainingFromBatch = summary.results
+        .filter(row => !["SUCCESS", "SKIPPED"].includes(row.status))
+        .map(row => row.prn);
+      setInput([...remainingFromBatch, ...blockedPrns].join("\n"));
       resetDirty();
       try { await onSaved?.(); }
-      catch { setError("Results are shown below, but the drive list could not refresh. Refresh it before continuing."); }
-    } catch (err) { setError(`${err.message} Some selections may have been saved. Preview again before retrying.`); }
-    finally { busyRef.current = false; setBusy(false); setProgress(""); }
+      catch { if (version === requestState.revision) setError("Results are shown below, but the drive list could not refresh. Refresh it before continuing."); }
+    } catch (err) {
+      if (version === requestState.revision) setError(`${err.message} Some selections may have been saved. Preview again before retrying.`);
+    } finally {
+      busyRef.current = false;
+      if (version === requestState.revision) { setBusy(false); setProgress(""); }
+    }
   };
   if (!isOpen) return null;
   const candidates = String(drive?.id) === driveId ? eligibleStudents.filter(student => `${student.PRN || student.prn} ${student.name || student.user?.name} ${getDeptLabel(student)}`.toLowerCase().includes(search.toLowerCase())) : [];
-  return <dialog ref={dialogRef} aria-labelledby="selection-title" onCancel={event => { event.preventDefault(); close(); }} className="console-dialog console-form m-auto p-0 rounded border bg-white w-[900px] max-w-[95vw] max-h-[95vh] flex-col">
+  return <dialog ref={dialogRef} aria-labelledby="selection-title" onCancel={event => { event.preventDefault(); close(); }} className="console-dialog console-form m-auto p-0 rounded border bg-white w-[900px] max-w-[95vw] max-h-[95vh] open:flex flex-col">
     <div className="p-5 border-b flex items-start justify-between gap-3">
-      <div><h2 id="selection-title" tabIndex={-1}>Preview recruiter selections</h2><p className="text-xs text-gray-600 mt-1">Review eligibility before saving official recruiter outcomes.</p></div>
-      <button type="button" aria-label="Close selection preview" disabled={busy} onClick={close}>✕</button>
+      <div><h2 id="selection-title" tabIndex={-1}>Preview &amp; record selections</h2><p className="text-xs text-gray-600 mt-1">Review eligibility before saving official recruiter outcomes.</p></div>
+      <ConsoleButton variant="quiet" aria-label="Close selection preview" disabled={busy} onClick={close}>✕</ConsoleButton>
     </div>
     <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-sm">
       {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}

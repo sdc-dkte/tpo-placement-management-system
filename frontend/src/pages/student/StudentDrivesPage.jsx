@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 
 import { getMyPlacementDrivesApi } from '../../api/students';
-import { DRIVE_STATUS_META } from '../../utils/drives';
+import { DRIVE_STATUS_META, formatCTC } from '../../utils/drives';
 
 function formatDate(date) {
   if (!date) return 'Date to be announced';
@@ -40,17 +40,8 @@ function getSortableDate(date) {
 }
 
 function formatPackage(value) {
-  if (value === null || value === undefined || value === '') {
-    return 'Not disclosed';
-  }
-
-  const amount = Number(value);
-
-  if (!Number.isFinite(amount)) {
-    return String(value);
-  }
-
-  return `₹${amount.toFixed(2)} LPA`;
+  const formatted = formatCTC(value);
+  return formatted === '—' ? 'Not disclosed' : formatted;
 }
 
 function EligibilityBadge({ isEligible, isExceptionApproved }) {
@@ -110,7 +101,7 @@ function DriveCard({ drive }) {
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
                     {statusMeta.label}
                   </span>
                 )}
@@ -140,7 +131,7 @@ function DriveCard({ drive }) {
             </div>
 
             <div>
-              <p className="text-xs text-gray-400">Package / CTC</p>
+              <p className="text-xs text-gray-500">Package / CTC</p>
               <p className="mt-1 text-sm font-bold text-gray-900 tabular-nums">
                 {formatPackage(drive.packageLPA)}
               </p>
@@ -153,7 +144,7 @@ function DriveCard({ drive }) {
             </div>
 
             <div>
-              <p className="text-xs text-gray-400">Drive Date</p>
+              <p className="text-xs text-gray-500">Drive Date</p>
               <p className="mt-1 text-sm font-semibold text-gray-900">
                 {formatDate(drive.driveDate)}
               </p>
@@ -166,7 +157,7 @@ function DriveCard({ drive }) {
             </div>
 
             <div className="min-w-0">
-              <p className="text-xs text-gray-400">Venue</p>
+              <p className="text-xs text-gray-500">Venue</p>
               <p className="mt-1 break-words text-sm font-semibold text-gray-900">
                 {drive.venue || 'To be announced'}
               </p>
@@ -357,7 +348,7 @@ export default function StudentDrivesPage() {
     <div className="space-y-7">
       {/* Page Header */}
       <section aria-labelledby="drives-heading">
-        <div className="mb-3 flex items-center gap-2 text-xs text-gray-400">
+        <div className="mb-3 flex items-center gap-2 text-xs text-gray-500">
           <span>Student Portal</span>
           <span aria-hidden="true">/</span>
           <span className="text-gray-600">Placement Drives</span>
