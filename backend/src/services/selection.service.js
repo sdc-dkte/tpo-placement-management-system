@@ -66,12 +66,28 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
         throw failWith("JOB_ROLE_COMPANY_MISMATCH");
     }
 
-    // 5. Recalculate eligibility using current transaction data.
+    // 5. Fetch the active TPO-approved eligibility exception.
+    const exception = await tx.driveEligibilityException.findFirst({
+        where: {
+            studentId,
+            driveId,
+            isActive: true,
+        },
+        select: { isActive: true },
+    });
+
+    const isExceptionApproved = exception !== null;
+
+
+    // 6. Recalculate eligibility using current transaction data.
+    // An active approved exception can override eligibility criteria,
+    // but cannot override the inactive-account or single-offer restrictions.
     const eligibility = evaluateStudentEligibility(
         student,
         drive.eligibilityCriteria,
         drive.eligibleBranches.map(branch => branch.departmentId),
-        drive.eligibleYears.map(year => year.graduationYear)
+        drive.eligibleYears.map(year => year.graduationYear),
+        isExceptionApproved
     );
 
     if (!eligibility.isEligible) {
@@ -80,7 +96,7 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
         });
     }
 
-    // 6. Create official selection.
+    // 7. Create official selection.
     return tx.studentSelection.create({
         data: {
             studentId,

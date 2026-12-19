@@ -316,7 +316,9 @@ const makeSeed = () => ({
 
   eligibleBranches: [],
   eligibleYears: [],
+  driveEligibilityException: [],
   studentSelection: [],
+
 });
 
 let db;
@@ -493,6 +495,9 @@ const createSelection = (body, token = TPO) =>
 
 const createSelectionRaw = (body, token = TPO) =>
   request("POST", "/api/v1/selections", { token, body });
+
+const createBulkSelections = (body, token = TPO) =>
+  request("POST", "/api/v1/selections/bulk", { token, body });
 
 const previewSelections = (body, token = TPO) =>
   request("POST", "/api/v1/selections/preview", { token, body });
@@ -975,6 +980,63 @@ test("ineligible student returns NOT_ELIGIBLE with reasons", async () => {
   assert.equal(db.tables.studentSelection.length, 0);
 });
 
+test("active TPO-approved exception allows an otherwise ineligible individual selection", async () => {
+  db.tables.driveEligibilityException.push({
+    id: 1,
+    studentId: 2,
+    driveId: 1,
+    isActive: true,
+  });
+
+  const res = await createSelection({
+    studentId: 2,
+    driveId: 1,
+  });
+
+  assert.equal(res.status, 201);
+  assert.equal(res.body.success, true);
+
+  assert.equal(db.tables.studentSelection.length, 1);
+  assert.equal(db.tables.studentSelection[0].studentId, 2);
+  assert.equal(db.tables.studentSelection[0].driveId, 1);
+
+  assert.equal(eligibilityCalls.length, 1);
+  assert.equal(eligibilityCalls[0].args[4], true);
+});
+
+test("bulk selection allows an otherwise ineligible student with an active TPO-approved exception", async () => {
+  db.tables.driveEligibilityException.push({
+    id: 1,
+    studentId: 8,
+    driveId: 1,
+    isActive: true,
+  });
+
+  const res = await createBulkSelections({
+    driveId: 1,
+    packageLPA: 10,
+    prns: ["24UCS002"],
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.success, true);
+
+  assert.equal(res.body.data.total, 1);
+  assert.equal(res.body.data.successful, 1);
+  assert.equal(res.body.data.failed, 0);
+
+  assert.equal(res.body.data.results[0].prn, "24UCS002");
+  assert.equal(res.body.data.results[0].status, "SUCCESS");
+
+  assert.equal(db.tables.studentSelection.length, 1);
+  assert.equal(db.tables.studentSelection[0].studentId, 8);
+  assert.equal(db.tables.studentSelection[0].driveId, 1);
+
+  assert.equal(eligibilityCalls.length, 1);
+  assert.equal(eligibilityCalls[0].args[4], true);
+});
+
+
 test("eligibility is recalculated from current student data", async () => {
   assert.equal(
     (await createSelection({ studentId: 2, driveId: 1 })).status,
@@ -1034,7 +1096,7 @@ test("backlog, department and no-criteria eligibility rules work", async () => {
 // Eligibility call contract
 // ------------------------------------------------------------------
 
-test("evaluateStudentEligibility receives four arguments and its result is used", async () => {
+test("evaluateStudentEligibility receives five arguments and its result is used", async () => {
   db.tables.eligibleBranches.push(
     { driveId: 1, departmentId: 1 },
     { driveId: 1, departmentId: 2 }
@@ -1055,9 +1117,17 @@ test("evaluateStudentEligibility receives four arguments and its result is used"
 
   const { args, result } = eligibilityCalls[0];
 
-  assert.equal(args.length, 4);
+  assert.equal(args.length, 5);
 
-  const [student, criteria, branchIds, years] = args;
+  const [
+    student,
+    criteria,
+    branchIds,
+    years,
+    isExceptionApproved,
+  ] = args;
+
+  assert.equal(isExceptionApproved, false);
 
   for (const field of [
     "id",
