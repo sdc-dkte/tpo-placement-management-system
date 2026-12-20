@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion as Motion } from 'framer-motion';
 import {
   CalendarDays,
   Building2,
@@ -95,7 +96,11 @@ function DriveCard({ drive, onOpenDetails }) {
     : [];
 
   return (
-    <article className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md">
+    <Motion.article
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+      className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md hover:border-gray-300"
+    >
       <div className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-4">
@@ -239,7 +244,7 @@ function DriveCard({ drive, onOpenDetails }) {
           </p>
         )}
       </div>
-    </article>
+    </Motion.article>
   );
 }
 

@@ -1,6 +1,7 @@
 
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion as Motion } from 'framer-motion';
 import { useAuth } from '../../context/useAuth';
 
 import {
@@ -22,6 +23,7 @@ const NAV_LINKS = [
 
 export default function StudentLayout() {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -181,34 +183,40 @@ export default function StudentLayout() {
         </div>
 
         {/* Mobile Navigation */}
-        {mobileMenuOpen && (
-          <nav
-            id="student-mobile-navigation"
-            className="space-y-1 border-t border-gray-800 bg-[#0B1117] px-4 py-3 lg:hidden"
-            aria-label="Mobile student navigation"
-          >
-            {NAV_LINKS.map(({ label, path, icon: Icon }) => (
-              <NavLink
-                key={path}
-                to={path}
-                end={path === '/portal/dossier'}
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FECC00] ${isActive
-                    ? 'bg-[#FECC00] text-[#111827]'
-                    : 'text-gray-300 hover:bg-white/[0.08]'
-                  }`
-                }
-              >
-                {React.createElement(Icon, {
-                  size: 16,
-                  'aria-hidden': true,
-                })}
-                <span>{label}</span>
-              </NavLink>
-            ))}
-          </nav>
-        )}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <Motion.nav
+              id="student-mobile-navigation"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-1 border-t border-gray-800 bg-[#0B1117] px-4 py-3 lg:hidden"
+              aria-label="Mobile student navigation"
+            >
+              {NAV_LINKS.map(({ label, path, icon: Icon }) => (
+                <NavLink
+                  key={path}
+                  to={path}
+                  end={path === '/portal/dossier'}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FECC00] ${isActive
+                      ? 'bg-[#FECC00] text-[#111827]'
+                      : 'text-gray-300 hover:bg-white/[0.08]'
+                    }`
+                  }
+                >
+                  {React.createElement(Icon, {
+                    size: 16,
+                    'aria-hidden': true,
+                  })}
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </Motion.nav>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* Logout Error */}
@@ -223,7 +231,14 @@ export default function StudentLayout() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <Outlet />
+        <Motion.div
+          key={location.pathname}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+        >
+          <Outlet />
+        </Motion.div>
       </main>
 
       {/* Footer */}

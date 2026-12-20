@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { Link } from "react-router-dom";
+import { LayoutGroup, motion as Motion } from "framer-motion";
 import { DRIVE_STATUS_META } from "../../utils/drives";
 
 const buttonVariants = { primary: "console-button-primary", secondary: "console-button-secondary", quiet: "console-button-quiet", danger: "console-button-danger" };
@@ -37,11 +38,18 @@ export function ConsoleMetrics({ items, footer }) {
 }
 
 export function ConsoleFilterTabs({ items, value, onChange, label }) {
-  return <nav aria-label={label} className="console-filter-tabs">
-    {items.map(item => <button key={item.key} type="button" aria-pressed={value === item.key} onClick={() => onChange(item.key)} className={`console-filter-tab ${value === item.key ? "console-filter-tab-active" : ""}`}>
-      {item.icon}<span>{item.label}</span>{item.count !== undefined && <span className="tabular-nums text-gray-500">{item.count}</span>}
-    </button>)}
-  </nav>;
+  const groupId = useId();
+  return <LayoutGroup id={groupId}>
+    <nav aria-label={label} className="console-filter-tabs">
+      {items.map(item => {
+        const active = value === item.key;
+        return <button key={item.key} type="button" aria-pressed={active} onClick={() => onChange(item.key)} className={`console-filter-tab ${active ? "console-filter-tab-active" : ""}`}>
+          {item.icon}<span>{item.label}</span>{item.count !== undefined && <span className="tabular-nums text-gray-500">{item.count}</span>}
+          {active && <Motion.span layoutId="console-tab-indicator" transition={{ type: "spring", stiffness: 520, damping: 38 }} aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-dkte-gold pointer-events-none" />}
+        </button>;
+      })}
+    </nav>
+  </LayoutGroup>;
 }
 
 export function ConsoleSearch({ value, onChange, placeholder, label, className = "" }) {

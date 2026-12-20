@@ -307,6 +307,7 @@ Drives, students, companies and analytics use `ConsolePageHeader` inside `consol
 - Use native dialogs with `useDialogModal` for focus containment, focus restoration and background scroll locking. Form dialogs guard pending saves and confirm discarding edits.
 - Drive links open `/drives/:driveId`.
 - Label page-scoped student exports **Export current page**; selected exports retain their explicit selection scope.
+- Keep motion restrained and purposeful: wrap routes in Framer Motion `<MotionConfig reducedMotion="user">`, animate native `<dialog>`/drawer entries and `@media (prefers-reduced-motion: reduce)` fallbacks in `index.css`, and use shared Framer Motion indicators/transitions for filter tabs, floating bulk actions, route fades, and card hover states.
 
 
 ## TPO navigation and control sizing

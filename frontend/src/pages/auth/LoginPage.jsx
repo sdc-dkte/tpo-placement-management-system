@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion as Motion } from 'framer-motion';
 import { useAuth } from '../../context/useAuth';
 import { resolvePostAuthTarget } from '../../components/auth/authRouting';
 import rajwadaImg from '../../assets/dkte-rajwada.jpg';
@@ -172,7 +173,12 @@ export default function LoginPage() {
       {/* RIGHT COLUMN: Institutional Sign-In Form Console */}
       {/* ========================================================= */}
       <div className="w-full lg:w-[42%] flex items-center justify-center p-6 sm:p-10 lg:p-14">
-        <div className="w-full max-w-md bg-white border border-gray-200 rounded p-8 sm:p-10 shadow-hairline">
+        <Motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-md bg-white border border-gray-200 rounded p-8 sm:p-10 shadow-hairline"
+        >
           {/* Header Accent Bar & Titles */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-4">
@@ -195,15 +201,21 @@ export default function LoginPage() {
           </div>
 
           {/* Error Alert Banner */}
-          {errorMessage && (
-            <div
-              role="alert"
-              className="mb-5 p-3 rounded border border-red-200 bg-red-50 text-red-800 text-xs sm:text-sm flex items-start space-x-2.5"
-            >
-              <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 flex-shrink-0" />
-              <div className="leading-snug">{errorMessage}</div>
-            </div>
-          )}
+          <AnimatePresence>
+            {errorMessage && (
+              <Motion.div
+                role="alert"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.15 }}
+                className="mb-5 p-3 rounded border border-red-200 bg-red-50 text-red-800 text-xs sm:text-sm flex items-start space-x-2.5"
+              >
+                <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 flex-shrink-0" />
+                <div className="leading-snug">{errorMessage}</div>
+              </Motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Clean Unified Sign-In Form */}
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -386,7 +398,7 @@ export default function LoginPage() {
               or visit the TPO Placement Office.
             </p>
           </div>
-        </div>
+        </Motion.div>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { motion as Motion } from "framer-motion";
 import {
   LayoutDashboard,
   Briefcase,
@@ -166,7 +167,15 @@ export default function TpoLayout() {
       </dialog>}
 
       <div id="tpo-workspace" tabIndex={-1} className="flex-1 flex flex-col min-w-0 lg:pt-0 pt-16 bg-[#F8FAFC]">
-        <Outlet />
+        <Motion.div
+          key={location.pathname}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: "easeOut" }}
+          className="flex-1 flex flex-col min-w-0"
+        >
+          <Outlet />
+        </Motion.div>
       </div>
     </div>
   );

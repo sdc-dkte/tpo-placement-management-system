@@ -1,5 +1,6 @@
 import React from 'react';
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import LoginPage from './pages/auth/LoginPage';
@@ -29,7 +30,8 @@ function RootRedirect() {
 
 function AppRoutes() {
   return (
-      <AuthProvider>
+      <MotionConfig reducedMotion="user">
+        <AuthProvider>
         <Routes>
           {/* Public Authentication Route */}
           <Route element={<PublicOnlyRoute />}>
@@ -73,7 +75,8 @@ function AppRoutes() {
           {/* Catch-all fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </AuthProvider>
+        </AuthProvider>
+      </MotionConfig>
   );
 }
 
