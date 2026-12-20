@@ -245,6 +245,7 @@ export async function getMyPlacementDrivesApi() {
  * Fields: file, documentType
  * Allowed: PDF, maximum 5 MB.
  */
+
 export async function uploadMyResumeApi(file) {
   if (!file) {
     throw new Error("Please select a resume file.");
@@ -265,8 +266,10 @@ export async function uploadMyResumeApi(file) {
   formData.append("documentType", "RESUME");
 
   const token = localStorage.getItem("tpo_auth_token");
+  const API_BASE =
+    import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
-  const response = await fetch("/api/v1/documents/student", {
+  const response = await fetch(`${API_BASE}/documents/student`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -286,10 +289,8 @@ export async function uploadMyResumeApi(file) {
 
     error.status = response.status;
     error.data = data;
-
     throw error;
   }
 
   return data;
 }
-
