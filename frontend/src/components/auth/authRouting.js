@@ -25,7 +25,7 @@ export function resolvePostAuthTarget(role, from) {
     if (isTpoRoute) {
       return fullFrom;
     }
-    return '/students';
+    return '/dashboard';
   }
 
   return null;

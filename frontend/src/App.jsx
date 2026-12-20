@@ -53,6 +53,7 @@ function AppRoutes() {
                 <Route path="/analytics" element={<TpoAnalyticsPage />} />
 
                 {/* /tpo/* aliases for backwards compatibility */}
+                <Route path="/tpo" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/tpo/dashboard" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/tpo/students" element={<Navigate to="/students" replace />} />
                 <Route path="/tpo/drives" element={<Navigate to="/drives" replace />} />
