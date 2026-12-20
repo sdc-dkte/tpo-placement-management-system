@@ -295,3 +295,17 @@ Use `src/components/console/ConsoleUI.jsx` and the `console-*` component styles 
 - Use `console-form` and `console-dialog` on form dialogs to keep field heights, corners, heading typography, borders and elevation aligned. Avoid adding custom button sizes or extra yellow accents for secondary actions.
 
 Do not change workflow policy or fabricate account/academic context to fill a layout. Shared styling should remain scoped to these page families so unfinished dashboard/company/analytics screens are unaffected.
+
+## TPO dashboard overview
+
+The dashboard is the starting point for daily placement work. Keep its sections in this order:
+
+1. **Overview:** a navy placement-progress panel alongside four white metric cards for registered students, placed students, average CTC and highest CTC in a two-by-two arrangement, with larger tabular figures and muted icons.
+2. **Operations:** recruitment schedules and department progress bars in the main column; compact workspace links and recent outreach in the side column. Workspace shortcuts support drive creation, company creation and report building.
+3. **Mobile:** stack the overview panels, keep metrics in two columns and place workspace links before the schedule. Department progress stays readable without horizontal scrolling.
+
+Use the existing console header, buttons, lifecycle badges, section borders and typography. Keep the single yellow action in the header. Workspace links stay available when data requests fail. Keep dashboard-specific styling in `dashboard/dashboard.css`, scoped to its components. Schedule tabs show server totals and at most five drives per status, ordered by date.
+
+The overview API covers all recorded academic years and active student accounts; label this scope explicitly. A year selector must not imply filtering that this endpoint does not support. Count Selected and Offer accepted students as placed, matching the backend. Show unavailable packages as a dash when there are no placements.
+
+Overview, ongoing drives, upcoming drives and outreach load independently. Display request failures with retry controls, preserve previous data on refresh failures and identify it as stale. A failed request must never appear as a successful empty response or zero count. Drive previews use pagination totals rather than treating the five loaded rows as the full count.

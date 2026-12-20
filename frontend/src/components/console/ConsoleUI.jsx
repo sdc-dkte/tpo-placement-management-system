@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { Link } from "react-router-dom";
+import { DRIVE_STATUS_META } from "../../utils/drives";
 
 const buttonVariants = { primary: "console-button-primary", secondary: "console-button-secondary", quiet: "console-button-quiet", danger: "console-button-danger" };
 
@@ -59,4 +60,19 @@ export function ConsoleSearch({ value, onChange, placeholder, label }) {
     <input ref={ref} type="text" aria-label={label} aria-keyshortcuts="Control+K Meta+K" value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} className="console-input pl-9 pr-12" />
     <kbd aria-hidden="true" className="absolute right-2 top-2 border border-gray-200 rounded px-1 text-[10px] text-gray-400 pointer-events-none">⌘K</kbd>
   </div>;
+}
+
+export function ConsoleEmptyState({ title, message, actions }) {
+  return <div role="status" className="px-4 py-10 text-center">
+    <p className="text-sm font-semibold text-gray-900">{title}</p>
+    <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">{message}</p>
+    {actions && <div className="mt-4 flex flex-wrap justify-center gap-2">{actions}</div>}
+  </div>;
+}
+
+export function DriveStatusBadge({ status }) {
+  const meta = DRIVE_STATUS_META[status];
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${meta?.badgeClass || "bg-slate-100 text-slate-700 border-slate-200"}`}>
+    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${meta?.dotClass || "bg-slate-500"}`} />{meta?.label || status || "Unknown"}
+  </span>;
 }

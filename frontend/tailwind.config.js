@@ -8,16 +8,17 @@ export default {
     extend: {
       colors: {
         dkte: {
-          gold: "#FECC00",
-          "gold-hover": "#E5B800",
+          gold: "rgb(var(--brand-yellow-rgb) / <alpha-value>)",
+          "gold-hover": "var(--brand-yellow-hover)",
+          "gold-active": "var(--brand-yellow-active)",
           dark: "#111827",
           navy: "#0B1F3A",
           canvas: "#F8FAFC",
           border: "#E5E7EB",
         },
         brand: {
-          yellow: '#FECC00',        // Official DKTE Brand Yellow
-          yellowHover: '#E5B800',
+          yellow: 'rgb(var(--brand-yellow-rgb) / <alpha-value>)',        // Sampled from dkte-logo.png
+          yellowHover: 'var(--brand-yellow-hover)',
           dark: '#111827',          // Near-Black
           sidebar: '#111827',
           canvas: '#F8FAFC',
@@ -32,7 +33,7 @@ export default {
             text: '#1E40AF',
           },
           superDream: {
-            bg: '#FECC00',
+            bg: 'rgb(var(--brand-yellow-rgb) / <alpha-value>)',
             text: '#111827',
           },
         },

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus,
   ChevronRight,
@@ -45,6 +45,18 @@ export default function TpoDrivesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [ctcRange, setCtcRange] = useState("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("create") !== "1") return;
+    setIsCreateModalOpen(true);
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete("create");
+      return next;
+    }, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   const [isSelectionModalOpen, setIsSelectionModalOpen] = useState(false);
   const loadSequenceRef = useRef(0);
   const mountedRef = useRef(true);
