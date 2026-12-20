@@ -377,7 +377,7 @@ export default function TpoDashboardPage() {
 
   return (
     <main className="flex-1 min-w-0 bg-dkte-canvas text-dkte-dark">
-      <header className="sticky top-14 z-10 -mx-4 border-b border-dkte-border bg-white px-4 md:top-0 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <header className="sticky top-14 z-10 border-b border-dkte-border bg-white px-6 md:top-0 sm:px-8 lg:px-10">
         <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
             <span className="hidden sm:inline">Placement Operations</span>
@@ -439,37 +439,37 @@ export default function TpoDashboardPage() {
         {/* Middle intelligence tier */}
         <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           <article className="rounded-md border border-dkte-border bg-white p-5 xl:col-span-4">
-              <SectionHeading eyebrow="Placement intelligence" title="Placement progress" />
-              {overview ? <PlacementDonut placed={placedStudents} unplaced={unplacedStudents} percentage={placementPercentage} /> : (
-                <div className="flex min-h-[180px] items-center justify-center text-xs text-slate-400">Waiting for placement data…</div>
-              )}
-              <div className="mt-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3">
-                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-amber-700" />
-                <p className="text-[11px] leading-5 text-amber-900"><span className="font-bold">Clause 4.2 · Placement Lockdown.</span> Students marked SELECTED or OFFER_ACCEPTED are counted as placed. Ensure selected PRNs are locked from subsequent standard campus drives.</p>
-              </div>
+            <SectionHeading eyebrow="Placement intelligence" title="Placement progress" />
+            {overview ? <PlacementDonut placed={placedStudents} unplaced={unplacedStudents} percentage={placementPercentage} /> : (
+              <div className="flex min-h-[180px] items-center justify-center text-xs text-slate-400">Waiting for placement data…</div>
+            )}
+            <div className="mt-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3">
+              <ShieldCheck size={16} className="mt-0.5 shrink-0 text-amber-700" />
+              <p className="text-[11px] leading-5 text-amber-900"><span className="font-bold">Clause 4.2 · Placement Lockdown.</span> Students marked SELECTED or OFFER_ACCEPTED are counted as placed. Ensure selected PRNs are locked from subsequent standard campus drives.</p>
+            </div>
           </article>
 
           <article className="rounded-md border border-dkte-border bg-white p-5 xl:col-span-4">
-              <SectionHeading eyebrow="Branch-wise insights" title="Department performance" action="Student directory" onAction={() => navigate('/students')} />
-              <DepartmentPerformance departments={departments} />
-              {departments.length > 0 ? <div className="mt-4 border-t border-slate-100 pt-3 text-[10px] text-slate-400">All departments are included in this view.</div> : null}
+            <SectionHeading eyebrow="Branch-wise insights" title="Department performance" action="Student directory" onAction={() => navigate('/students')} />
+            <DepartmentPerformance departments={departments} />
+            {departments.length > 0 ? <div className="mt-4 border-t border-slate-100 pt-3 text-[10px] text-slate-400">All departments are included in this view.</div> : null}
           </article>
 
           <article className="rounded-md border border-dkte-border bg-white p-5 xl:col-span-4">
-              <SectionHeading eyebrow="Recruitment calendar" title="Ongoing & upcoming drives" action="All drives" onAction={() => navigate('/drives')} />
-              <div className="mb-3 grid grid-cols-2 gap-2">
-                <div className="rounded-lg bg-emerald-50 px-3 py-2.5 ring-1 ring-emerald-100"><p className="text-[10px] font-semibold text-emerald-700">Ongoing now</p><p className="mt-1 text-xl font-bold text-emerald-900 tabular-nums">{formatNumber(ongoingDrives)}</p></div>
-                <div className="rounded-lg bg-amber-50 px-3 py-2.5 ring-1 ring-amber-100"><p className="text-[10px] font-semibold text-amber-800">Upcoming</p><p className="mt-1 text-xl font-bold text-amber-950 tabular-nums">{formatNumber(upcomingDrives)}</p></div>
-              </div>
-              {drivesLoading ? (
-                <div className="space-y-2"><div className="h-20 animate-pulse rounded-lg bg-slate-100" /><div className="h-20 animate-pulse rounded-lg bg-slate-100" /></div>
-              ) : drives.length ? (
-                <div className="space-y-2">{drives.slice(0, 5).map((drive) => <DriveItem key={drive.id} drive={drive} onClick={() => navigate('/drives')} />)}</div>
-              ) : (
-                <EmptyState title="No active or upcoming drives" message="Published recruitment drives will appear here." action="Create a placement drive" onAction={() => navigate('/drives')} />
-              )}
-              {drivesError ? <p role="status" className="mt-3 text-[10px] leading-4 text-amber-700">Some drive information could not be refreshed: {drivesError}</p> : null}
-            </article>
+            <SectionHeading eyebrow="Recruitment calendar" title="Ongoing & upcoming drives" action="All drives" onAction={() => navigate('/drives')} />
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-emerald-50 px-3 py-2.5 ring-1 ring-emerald-100"><p className="text-[10px] font-semibold text-emerald-700">Ongoing now</p><p className="mt-1 text-xl font-bold text-emerald-900 tabular-nums">{formatNumber(ongoingDrives)}</p></div>
+              <div className="rounded-lg bg-amber-50 px-3 py-2.5 ring-1 ring-amber-100"><p className="text-[10px] font-semibold text-amber-800">Upcoming</p><p className="mt-1 text-xl font-bold text-amber-950 tabular-nums">{formatNumber(upcomingDrives)}</p></div>
+            </div>
+            {drivesLoading ? (
+              <div className="space-y-2"><div className="h-20 animate-pulse rounded-lg bg-slate-100" /><div className="h-20 animate-pulse rounded-lg bg-slate-100" /></div>
+            ) : drives.length ? (
+              <div className="space-y-2">{drives.slice(0, 5).map((drive) => <DriveItem key={drive.id} drive={drive} onClick={() => navigate('/drives')} />)}</div>
+            ) : (
+              <EmptyState title="No active or upcoming drives" message="Published recruitment drives will appear here." action="Create a placement drive" onAction={() => navigate('/drives')} />
+            )}
+            {drivesError ? <p role="status" className="mt-3 text-[10px] leading-4 text-amber-700">Some drive information could not be refreshed: {drivesError}</p> : null}
+          </article>
         </section>
 
         {/* Operational tier */}
