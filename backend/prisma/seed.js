@@ -1,4 +1,6 @@
+
 require("dotenv").config();
+
 const { PrismaClient } = require("@prisma/client");
 const bcrypt = require("bcrypt");
 
@@ -24,42 +26,64 @@ async function main() {
             create: dept,
         });
     }
+
     console.log("Departments seeded successfully.");
 
     const cseDept = await prisma.department.findUnique({
         where: { code: "CSE" },
     });
 
-    // 2. Seed TPO Account
-    const tpoName = process.env.TPO_NAME || "TPO Administrator";
-    const tpoEmail = process.env.TPO_EMAIL || "tpo@dkte.ac.in";
-    const tpoPassword = process.env.TPO_PASSWORD || "Admin@1234";
+    // 2. Validate TPO environment variables
+    const tpoName = process.env.TPO_NAME?.trim();
+    const tpoEmail = process.env.TPO_EMAIL?.trim().toLowerCase();
+    const tpoPassword = process.env.TPO_PASSWORD;
 
+    if (!tpoName || !tpoEmail || !tpoPassword) {
+        throw new Error(
+            "TPO_NAME, TPO_EMAIL and TPO_PASSWORD environment variables are required."
+        );
+    }
+
+    if (tpoPassword.length < 8) {
+        throw new Error("TPO_PASSWORD must contain at least 8 characters.");
+    }
+
+    // 3. Seed Initial TPO Account
     const existingTpo = await prisma.user.findUnique({
-        where: { email: tpoEmail.toLowerCase() },
+        where: { email: tpoEmail },
     });
 
     if (!existingTpo) {
         const passwordHash = await bcrypt.hash(tpoPassword, 12);
+
         await prisma.user.create({
             data: {
                 name: tpoName,
-                email: tpoEmail.toLowerCase(),
+                email: tpoEmail,
                 passwordHash,
                 role: "TPO",
+                mustChangePassword: true,
             },
         });
+
         console.log(`Initial TPO account created: ${tpoEmail}`);
     } else {
-        console.log("TPO account already exists. No changes made.");
+        console.log(
+            "TPO account already exists. No changes made."
+        );
     }
 
-    // 3. Seed Demo Student Account (Optional: only if SEED_DEMO_STUDENT=true)
+    // 4. Seed Demo Student Account
+    // Only runs when SEED_DEMO_STUDENT=true
     if (process.env.SEED_DEMO_STUDENT === "true") {
         const studentEmail = "student@dkte.ac.in";
         const studentPRN = "24UAD065";
-        const studentPassword = studentPRN; // PRN as default password
-        const studentPasswordHash = await bcrypt.hash(studentPassword, 12);
+        const studentPassword = studentPRN;
+
+        const studentPasswordHash = await bcrypt.hash(
+            studentPassword,
+            12
+        );
 
         const existingStudent = await prisma.user.findUnique({
             where: { email: studentEmail },
@@ -88,22 +112,30 @@ async function main() {
                     activeBacklogs: 0,
                 },
             });
-            console.log(`Demo Student account created: ${studentEmail} (Password: ${studentPassword})`);
+
+            console.log(`Demo Student account created: ${studentEmail}`);
         } else if (existingStudent) {
             await prisma.user.update({
                 where: { id: existingStudent.id },
                 data: { passwordHash: studentPasswordHash },
             });
+
             await prisma.student.updateMany({
                 where: { userId: existingStudent.id },
                 data: { PRN: studentPRN },
             });
-            console.log(`Demo Student PRN & password updated to PRN: ${studentPassword}`);
+
+            console.log(
+                `Demo Student PRN & password updated to PRN: ${studentPassword}`
+            );
         }
     } else {
-        console.log("Database seeded successfully: All 8 departments and TPO administrator verified.");
-        console.log("Student roster remains clean (0 records). Ingest candidates via TPO Batch Ingestion.");
+        console.log(
+            "Student roster remains clean. Ingest candidates via TPO Batch Ingestion."
+        );
     }
+
+    console.log("Database seeding completed successfully.");
 }
 
 main()
