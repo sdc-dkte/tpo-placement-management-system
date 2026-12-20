@@ -89,14 +89,14 @@ export default function LoginPage() {
   };
 
   const fillStudentDemo = () => {
-    setIdentifier('student@dkte.ac.in');
-    setPassword('24UAD065');
+    setIdentifier('test@gmail.com');
+    setPassword('24UCS120');
     setErrorMessage('');
   };
 
   const fillTpoDemo = () => {
-    setIdentifier('tpo@dkte.ac.in');
-    setPassword('Admin@1234');
+    setIdentifier('tpo@example.com');
+    setPassword('TPO@12345');
     setErrorMessage('');
   };
 
@@ -350,7 +350,7 @@ export default function LoginPage() {
                 className="px-2.5 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded text-left transition-colors"
               >
                 <div className="text-xs font-semibold text-gray-800">Student</div>
-                <div className="text-[10px] text-gray-500 font-mono">student@dkte.ac.in</div>
+                <div className="text-[10px] text-gray-500 font-mono">test@gmail.com</div>
               </button>
 
               <button
@@ -359,7 +359,7 @@ export default function LoginPage() {
                 className="px-2.5 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded text-left transition-colors"
               >
                 <div className="text-xs font-semibold text-gray-800">TPO Admin</div>
-                <div className="text-[10px] text-gray-500 font-mono">tpo@dkte.ac.in</div>
+                <div className="text-[10px] text-gray-500 font-mono">tpo@example.com</div>
               </button>
             </div>
           </div>
