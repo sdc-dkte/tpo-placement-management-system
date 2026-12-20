@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+import { useMemo } from "react";
+import { ConsoleFilterTabs } from "../../../components/console/ConsoleUI";
 
 export default function BranchFilterChips({
   selectedBranch = "ALL",
@@ -34,37 +35,7 @@ export default function BranchFilterChips({
     return [allChip];
   }, [departments, totalCount]);
 
-  return (
-    <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5 no-scrollbar flex-wrap">
-      <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mr-1">
-        Department:
-      </span>
-      {chips.map((dept) => {
-        const isSelected = selectedBranch === dept.code;
-        const count = countsByBranch[dept.code] ?? dept.count;
-
-        return (
-          <button
-            key={dept.code}
-            type="button"
-            onClick={() => onSelectBranch(dept.code)}
-            className={`px-3 py-1 text-xs rounded-md transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98] ${
-              isSelected
-                ? "bg-[#111827] text-white font-semibold shadow-xs"
-                : "bg-white border border-[#E5E7EB] text-gray-600 hover:text-gray-900 hover:border-gray-300 font-medium hover:bg-slate-50"
-            }`}
-          >
-            <span>{dept.short || dept.name}</span>
-            <span
-              className={`text-[11px] tabular-nums ${
-                isSelected ? "text-gray-300" : "text-gray-400"
-              }`}
-            >
-              ({count})
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
+  return <div className="min-w-0">
+    <ConsoleFilterTabs label="Filter students by department" items={chips.map(dept => ({ key: dept.code, label: dept.short || dept.name, count: countsByBranch[dept.code] ?? dept.count }))} value={selectedBranch} onChange={onSelectBranch} />
+  </div>;
 }

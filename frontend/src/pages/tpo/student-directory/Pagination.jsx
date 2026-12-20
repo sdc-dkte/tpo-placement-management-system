@@ -1,4 +1,5 @@
 import React from "react";
+import { visiblePages } from "../../../utils/pagination";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export default function Pagination({
@@ -7,8 +8,9 @@ export default function Pagination({
   totalItems = 0,
   pageSize = 25,
   onPageChange,
+  recordLabel = "candidate records",
 }) {
-  const safeCurrentPage = Math.min(currentPage, Math.max(1, totalPages));
+  const safeCurrentPage = Math.max(1, Math.min(currentPage, Math.max(1, totalPages)));
   const startItem = totalItems === 0 ? 0 : Math.min((safeCurrentPage - 1) * pageSize + 1, totalItems);
   const endItem = Math.min(safeCurrentPage * pageSize, totalItems);
 
@@ -18,81 +20,30 @@ export default function Pagination({
         Showing <span className="font-semibold text-gray-900 tabular-nums">{startItem}</span> to{" "}
         <span className="font-semibold text-gray-900 tabular-nums">{endItem}</span> of{" "}
         <span className="font-semibold text-gray-900 tabular-nums">{totalItems.toLocaleString()}</span>{" "}
-        candidate records
+        {recordLabel}
       </div>
 
       <div className="flex items-center gap-1">
         <button
           type="button"
-          disabled={currentPage <= 1}
-          onClick={() => onPageChange(currentPage - 1)}
-          className="px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 font-medium cursor-pointer"
+          disabled={safeCurrentPage <= 1}
+          onClick={() => onPageChange(safeCurrentPage - 1)}
+          className="console-button console-button-secondary"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span>Previous</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onPageChange(1)}
-          className={`w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs transition cursor-pointer ${
-            currentPage === 1
-              ? "bg-[#111827] text-white shadow-xs"
-              : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-          }`}
-        >
-          1
-        </button>
-
-        {totalPages >= 2 && (
-          <button
-            type="button"
-            onClick={() => onPageChange(2)}
-            className={`w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs transition cursor-pointer ${
-              currentPage === 2
-                ? "bg-[#111827] text-white shadow-xs"
-                : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            2
-          </button>
-        )}
-
-        {totalPages >= 3 && (
-          <button
-            type="button"
-            onClick={() => onPageChange(3)}
-            className={`w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs transition cursor-pointer ${
-              currentPage === 3
-                ? "bg-[#111827] text-white shadow-xs"
-                : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            3
-          </button>
-        )}
-
-        {totalPages > 4 && <span className="px-1 text-gray-400">...</span>}
-
-        {totalPages > 3 && (
-          <button
-            type="button"
-            onClick={() => onPageChange(totalPages)}
-            className={`w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs transition cursor-pointer ${
-              currentPage === totalPages
-                ? "bg-[#111827] text-white shadow-xs"
-                : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            {totalPages}
-          </button>
+        {visiblePages(safeCurrentPage, totalPages).map(page => typeof page === "string" ?
+          <span key={page} className="px-1 text-gray-400" aria-hidden="true">…</span> :
+          <button key={page} type="button" aria-label={`Page ${page}`} aria-current={page === safeCurrentPage ? "page" : undefined} onClick={() => onPageChange(page)} className={`w-9 h-9 rounded flex items-center justify-center font-bold text-xs ${page === safeCurrentPage ? "bg-[#111827] text-white" : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}>{page}</button>
         )}
 
         <button
           type="button"
-          disabled={currentPage >= totalPages}
-          onClick={() => onPageChange(currentPage + 1)}
-          className="px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 font-medium cursor-pointer"
+          disabled={safeCurrentPage >= totalPages}
+          onClick={() => onPageChange(safeCurrentPage + 1)}
+          className="console-button console-button-secondary"
         >
           <span>Next</span>
           <ChevronRight className="w-3.5 h-3.5" />

@@ -257,7 +257,7 @@ export default function LoginPage() {
                   Password <span className="text-red-500">*</span>
                 </label>
                 <span className="text-[11px] text-gray-500 font-medium">
-                  Students: Enter PRN (e.g. 24UAD065)
+                  Students: Enter uppercase PRN (e.g. 24UAD065)
                 </span>
               </div>
               <div className="relative">

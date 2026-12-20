@@ -1,241 +1,315 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import {
-  Activity,
-  ArrowUpDown,
-  BriefcaseBusiness,
-  Building2,
-  CalendarDays,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  CircleAlert,
-  Clock3,
-  Eye,
-  LoaderCircle,
   Plus,
-  RefreshCw,
-  Search,
-  X,
+  ChevronRight,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
-import { apiClient } from "../../api/client";
-import { getCompaniesApi, getCompanyJobRolesApi } from "../../api/companies";
+import { getAllDrivesApi } from "../../api/drives";
+import { getDashboardOverviewApi } from "../../api/students";
+import {
+  DRIVE_STATUS_META,
+  formatCTC,
+  formatDriveDate,
+  getInitials,
+} from "../../utils/drives";
+import { ConsolePageHeader, ConsoleButton, ConsoleMetrics, ConsoleFilterTabs, ConsoleSearch } from "../../components/console/ConsoleUI";
+import Pagination from "./student-directory/Pagination";
+import CreateDriveModal from "./drives/CreateDriveModal";
+import BulkPrnPasteModal from "./drives/BulkPrnPasteModal";
 
-const PAGE_SIZE = 20;
 const STATUS_TABS = [
-  { id: "ALL", label: "All Drives" },
-  { id: "ONGOING", label: "Ongoing & Shortlisting" },
-  { id: "UPCOMING", label: "Upcoming Drives" },
-  { id: "COMPLETED", label: "Completed Drives" },
+  { key: "all", label: "All Drives" },
+  { key: "ONGOING", label: "Ongoing" },
+  { key: "UPCOMING", label: "Upcoming" },
+  { key: "COMPLETED", label: "Completed" },
+  { key: "CANCELLED", label: "Cancelled" },
 ];
-const STATUS_META = {
-  UPCOMING: { label: "Upcoming", classes: "border-blue-200 bg-blue-50 text-blue-700" },
-  ONGOING: { label: "Ongoing", classes: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  COMPLETED: { label: "Completed", classes: "border-slate-200 bg-slate-100 text-slate-600" },
-  CANCELLED: { label: "Cancelled", classes: "border-rose-200 bg-rose-50 text-rose-700" },
-};
 
-function rowsFrom(payload) {
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.data?.data)) return payload.data.data;
-  if (Array.isArray(payload)) return payload;
-  return [];
-}
+export default function TpoDrivesPage() {
+  const navigate = useNavigate();
 
-function formatDate(value, includeTime = false) {
-  if (!value) return "Not scheduled";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Not scheduled";
-  return date.toLocaleString("en-IN", includeTime
-    ? { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
-    : { day: "2-digit", month: "short", year: "numeric" });
-}
-
-function statusMeta(status) {
-  return STATUS_META[String(status || "").toUpperCase()] || {
-    label: String(status || "Unknown").replace(/_/g, " "),
-    classes: "border-slate-200 bg-slate-100 text-slate-600",
-  };
-}
-
-function Metric({ label, value, note, icon }) {
-  return (
-    <article className="min-w-0 rounded border border-dkte-border bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">
-            {label}
-          </p>
-
-          <p className="mt-2 text-2xl font-bold tracking-tight text-dkte-dark tabular-nums">
-            {value}
-          </p>
-
-          <p className="mt-1 text-[11px] leading-4 text-slate-500">
-            {note}
-          </p>
-        </div>
-
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-600">
-          {React.createElement(icon, { size: 17 })}
-        </span>
-      </div>
-    </article>
-  );
-}
-
-function DriveStatus({ status }) {
-  const meta = statusMeta(status);
-  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-semibold ${meta.classes}`}><span className="h-1.5 w-1.5 rounded-full bg-current" />{meta.label}</span>;
-}
-
-function DriveForm({ onClose, onCreated }) {
-  const [companies, setCompanies] = useState([]);
-  const [roles, setRoles] = useState([]);
-  const [loadingCompanies, setLoadingCompanies] = useState(true);
-  const [loadingRoles, setLoadingRoles] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [form, setForm] = useState({
-    companyId: "", jobRoleId: "", title: "", packageLPA: "", driveDate: "",
-    applicationDeadline: "", status: "UPCOMING", venue: "", hiringProcess: "",
+  const [drives, setDrives] = useState([]);
+  const [overviewStats, setOverviewStats] = useState({
+    activeDrives: 0,
+    upcomingDrives: 0,
+    placedStudents: null,
   });
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const [activeTab, setActiveTab] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+  const [searchQuery, setSearchQuery] = useState("");
+  const [ctcRange, setCtcRange] = useState("all");
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isSelectionModalOpen, setIsSelectionModalOpen] = useState(false);
+  const loadSequenceRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let active = true;
-    getCompaniesApi({ page: 1, limit: 100, isActive: "true" })
-      .then((result) => { if (active) setCompanies(rowsFrom(result)); })
-      .catch((err) => { if (active) setError(err.message || "Unable to load companies."); })
-      .finally(() => { if (active) setLoadingCompanies(false); });
-    return () => { active = false; };
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadDrives = useCallback(async () => {
+    const seq = ++loadSequenceRef.current;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [drivesRes, overviewRes] = await Promise.all([
+        getAllDrivesApi({ sortBy: "createdAt", sortOrder: "desc" }),
+        getDashboardOverviewApi().catch(() => null),
+      ]);
+      if (!mountedRef.current || seq !== loadSequenceRef.current) return;
+
+      const drivesList = (drivesRes.data || []).map((drive) => ({
+        ...drive,
+        selectionsCount: drive.selectionsCount ?? null,
+      }));
+      setDrives(drivesList);
+
+      const ongoingCount = drivesList.filter((d) => d.status === "ONGOING").length;
+      const upcomingCount = drivesList.filter((d) => d.status === "UPCOMING").length;
+      setOverviewStats({
+        activeDrives: ongoingCount,
+        upcomingDrives: upcomingCount,
+        placedStudents: overviewRes?.data?.placedStudents ?? null,
+      });
+    } catch (err) {
+      if (mountedRef.current && seq === loadSequenceRef.current) {
+        setError(err.message || "Failed to load placement drives.");
+      }
+    } finally {
+      if (mountedRef.current && seq === loadSequenceRef.current) {
+        setIsLoading(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
-    if (!form.companyId) { setRoles([]); return; }
-    let active = true;
-    setLoadingRoles(true);
-    getCompanyJobRolesApi(form.companyId)
-      .then((result) => { if (active) setRoles(rowsFrom(result)); })
-      .catch((err) => { if (active) setError(err.message || "Unable to load job roles."); })
-      .finally(() => { if (active) setLoadingRoles(false); });
-    return () => { active = false; };
-  }, [form.companyId]);
+    loadDrives();
+  }, [loadDrives]);
 
-  const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+  const statusCounts = useMemo(() => {
+    const counts = { all: drives.length, ONGOING: 0, UPCOMING: 0, COMPLETED: 0, CANCELLED: 0 };
+    for (const d of drives) {
+      if (counts[d.status] !== undefined) counts[d.status] += 1;
+    }
+    return counts;
+  }, [drives]);
 
-  const submit = async (event) => {
-    event.preventDefault();
-    setError("");
-    if (!form.companyId || !form.jobRoleId || !form.title.trim() || !form.packageLPA) {
-      setError("Company, job role, drive title and package are required.");
-      return;
-    }
-    const packageValue = Number(form.packageLPA);
-    if (!Number.isFinite(packageValue) || packageValue <= 0) {
-      setError("Enter a valid package greater than zero.");
-      return;
-    }
-    const payload = {
-      companyId: Number(form.companyId),
-      jobRoleId: Number(form.jobRoleId),
-      title: form.title.trim(),
-      packageLPA: packageValue,
-      status: form.status,
-      ...(form.driveDate ? { driveDate: new Date(form.driveDate).toISOString() } : {}),
-      ...(form.applicationDeadline ? { applicationDeadline: new Date(form.applicationDeadline).toISOString() } : {}),
-      ...(form.venue.trim() ? { venue: form.venue.trim() } : {}),
-      ...(form.hiringProcess.trim() ? { hiringProcess: form.hiringProcess.trim() } : {}),
-    };
-    setSaving(true);
-    try {
-      await apiClient("/drives", { method: "POST", body: payload });
-      onCreated();
-      onClose();
-    } catch (err) {
-      setError(err.message || "Unable to create placement drive.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const filteredDrives = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return drives.filter((drive) => {
+      if (activeTab !== "all" && drive.status !== activeTab) return false;
+      if (q) {
+        const hay = `${drive.title || ""} ${drive.companyName || drive.company?.name || ""} ${
+          drive.jobRoleTitle || drive.jobRole?.title || ""
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      const ctc = Number(drive.packageLPA) || 0;
+      if (ctcRange === "high" && ctc <= 10) return false;
+      if (ctcRange === "mid" && (ctc < 6 || ctc > 10)) return false;
+      if (ctcRange === "low" && ctc >= 6) return false;
+      return true;
+    });
+  }, [drives, activeTab, searchQuery, ctcRange]);
 
-  const fieldClass = "mt-1.5 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200";
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/40 p-4 sm:items-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="new-drive-title" className="my-6 w-full max-w-2xl rounded border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div><h2 id="new-drive-title" className="text-lg font-bold text-dkte-dark">Post New Placement Drive</h2><p className="mt-0.5 text-xs text-slate-500">Create a recruitment drive using an existing company and job role.</p></div>
-          <button type="button" onClick={onClose} aria-label="Close dialog" className="rounded p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
-        </div>
-        <form onSubmit={submit} className="space-y-4 p-5">
-          {error && <div role="alert" className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-slate-700">Company
-              <select required value={form.companyId} onChange={(event) => setForm((current) => ({ ...current, companyId: event.target.value, jobRoleId: "" }))} className={fieldClass} disabled={loadingCompanies}>
-                <option value="">{loadingCompanies ? "Loading companies…" : "Select company"}</option>
-                {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Job role
-              <select required value={form.jobRoleId} onChange={update("jobRoleId")} className={fieldClass} disabled={!form.companyId || loadingRoles}>
-                <option value="">{loadingRoles ? "Loading roles…" : "Select job role"}</option>
-                {roles.map((role) => <option key={role.id} value={role.id}>{role.title}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Drive title
-              <input required value={form.title} onChange={update("title")} placeholder="e.g. Graduate Engineer Recruitment" className={fieldClass} maxLength={160} />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Package (LPA)
-              <input required type="number" min="0.01" step="0.01" value={form.packageLPA} onChange={update("packageLPA")} placeholder="e.g. 6.5" className={fieldClass} />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Status
-              <select value={form.status} onChange={update("status")} className={fieldClass}><option value="UPCOMING">Upcoming</option><option value="ONGOING">Ongoing</option></select>
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Drive date
-              <input type="datetime-local" value={form.driveDate} onChange={update("driveDate")} className={fieldClass} />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Application deadline
-              <input type="datetime-local" value={form.applicationDeadline} onChange={update("applicationDeadline")} className={fieldClass} />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Venue
-              <input value={form.venue} onChange={update("venue")} placeholder="e.g. CCF-1 Auditorium" className={fieldClass} />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">Hiring process
-              <input value={form.hiringProcess} onChange={update("hiringProcess")} placeholder="e.g. Aptitude, Technical, HR" className={fieldClass} />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
-            <button type="button" onClick={onClose} className="rounded border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-            <button type="submit" disabled={saving || loadingCompanies || loadingRoles} className="inline-flex items-center gap-2 rounded bg-dkte-gold px-4 py-2 text-xs font-bold text-dkte-dark hover:bg-dkte-gold-hover disabled:cursor-not-allowed disabled:opacity-60">{saving ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />}{saving ? "Creating…" : "Create drive"}</button>
-          </div>
-        </form>
-      </section>
-    </div>
+  const totalPages = Math.max(1, Math.ceil(filteredDrives.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const visibleDrives = filteredDrives.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const upcomingCompanies = useMemo(
+    () =>
+      drives
+        .filter((d) => d.status === "UPCOMING")
+        .map((d) => d.companyName || d.company?.name)
+        .filter(Boolean)
+        .slice(0, 3),
+    [drives]
   );
-}
 
-function DriveDetails({ drive, onClose, onStatusChange, busy }) {
-  if (!drive) return null;
-  const status = String(drive.status || "UPCOMING").toUpperCase();
-  const nextStatus = status === "UPCOMING" ? "ONGOING" : status === "ONGOING" ? "COMPLETED" : null;
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/30" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <aside role="dialog" aria-modal="true" aria-labelledby="drive-detail-title" className="h-full w-full max-w-xl overflow-y-auto border-l border-slate-200 bg-white">
-        <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-200 bg-white px-5 py-4">
-          <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Placement drive #{drive.id}</p><h2 id="drive-detail-title" className="mt-1 text-lg font-bold text-dkte-dark">{drive.company?.name || drive.companyName || "Company"}</h2><p className="mt-1 text-xs text-slate-500">{drive.title || drive.jobRole?.title || "Recruitment drive"}</p></div>
-          <button onClick={onClose} aria-label="Close details" className="rounded p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+    <main className="console-page">
+      <ConsolePageHeader title="Placement drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, student eligibility and official selections." busy={isLoading} actions={<>
+        <ConsoleButton onClick={loadDrives} disabled={isLoading}>Refresh drives</ConsoleButton>
+        <ConsoleButton disabled={isLoading || !drives.some(drive => drive.status !== "CANCELLED")} onClick={() => setIsSelectionModalOpen(true)}>Preview &amp; record selections</ConsoleButton>
+        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}><Plus className="h-4 w-4" />Create drive</ConsoleButton>
+      </>} />
+      {error && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+          <span>{error}</span><button type="button" onClick={loadDrives} disabled={isLoading} className="underline">Retry</button>
         </div>
-        <div className="space-y-5 p-5">
-          <DriveStatus status={status} />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded border border-slate-200 p-3"><p className="text-[10px] font-semibold uppercase text-slate-500">Package</p><p className="mt-1 text-lg font-bold tabular-nums text-dkte-dark">₹{Number(drive.packageLPA || 0).toFixed(2)} LPA</p></div>
-            <div className="rounded border border-slate-200 p-3"><p className="text-[10px] font-semibold uppercase text-slate-500">Applicants</p><p className="mt-1 text-lg font-bold tabular-nums text-dkte-dark">{drive.participationsCount ?? drive._count?.participations ?? "—"}</p></div>
+      )}
+
+      <ConsoleMetrics items={[
+        { label: "Ongoing drives", value: overviewStats.activeDrives, description: "Recruitment drives currently in progress" },
+        { label: "Upcoming drives", value: overviewStats.upcomingDrives, description: upcomingCompanies.join(", ") || "No upcoming visits scheduled" },
+        { label: "Placed students", value: overviewStats.placedStudents ?? "—", description: overviewStats.placedStudents == null ? "Placement totals unavailable; refresh to retry" : "Active students with selected or accepted offers", tone: "success" },
+      ]} footer={`${drives.length} recruitment drives in the placement console`} />
+
+      <section className="console-section p-4 space-y-4">
+        <ConsoleFilterTabs label="Filter drives by status" items={STATUS_TABS.map(tab => ({ ...tab, count: statusCounts[tab.key] }))} value={activeTab} onChange={value => { setActiveTab(value); setCurrentPage(1); }} />
+        <div className="console-filter-controls">
+          <div className="flex flex-wrap items-center gap-2">
+            <ConsoleSearch label="Search placement drives" value={searchQuery} onChange={value => { setSearchQuery(value); setCurrentPage(1); }} placeholder="Search company or role…" />
+
+            <select
+              value={ctcRange}
+              onChange={(e) => { setCtcRange(e.target.value); setCurrentPage(1); }}
+              aria-label="Filter drives by CTC"
+              className="console-select"
+            >
+              <option value="all">CTC: All Packages</option>
+              <option value="high">&gt; ₹10.00 LPA</option>
+              <option value="mid">₹6.00 – ₹10.00 LPA</option>
+              <option value="low">&lt; ₹6.00 LPA</option>
+            </select>
           </div>
-          <dl className="divide-y divide-slate-200 rounded border border-slate-200">
-            {[["Job role", drive.jobRole?.title || drive.jobRoleTitle || "—"], ["Drive date", formatDate(drive.driveDate, true)], ["Application deadline", formatDate(drive.applicationDeadline, true)], ["Venue", drive.venue || "Not specified"], ["Hiring process", drive.hiringProcess || "Not specified"], ["Eligible branches", (drive.eligibleDepartments || []).map((item) => item.name || item.code).join(", ") || "Not specified"], ["Graduation years", (drive.eligibleGraduationYears || []).join(", ") || "Not specified"]].map(([label, value]) => <div key={label} className="grid grid-cols-[125px_1fr] gap-3 px-3 py-3 text-xs"><dt className="font-semibold text-slate-500">{label}</dt><dd className="break-words text-slate-800">{value}</dd></div>)}
-          </dl>
-          {nextStatus && <button type="button" disabled={busy} onClick={() => onStatusChange(drive.id, nextStatus)} className="inline-flex w-full items-center justify-center gap-2 rounded border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{busy ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Mark as {nextStatus.toLowerCase()}</button>}
+
+          <span className="text-xs text-gray-500 tabular-nums">
+            Showing {filteredDrives.length} of {drives.length} drives
+          </span>
         </div>
-      </aside>
-    </div>
+
+        <div className="console-table-wrap">
+          <table className="console-table">
+            <thead>
+              <tr className="bg-slate-50 text-gray-600 font-semibold border-b border-[#E5E7EB]">
+                <th className="py-2.5 px-3">COMPANY &amp; ROLE</th>
+                <th className="py-2.5 px-3">DRIVE DATE &amp; VENUE</th>
+                <th className="py-2.5 px-3 text-right">PACKAGE (CTC)</th>
+                <th className="py-2.5 px-3 text-right">SELECTIONS</th>
+                <th className="py-2.5 px-3">STATUS</th>
+                <th className="py-2.5 px-3 text-center">ACTION</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E7EB]">
+              {isLoading ? (
+                <tr>
+                  <td colSpan="6" className="py-12 text-center text-gray-500">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#111827]" />
+                    <span>Loading placement drives...</span>
+                  </td>
+                </tr>
+              ) : filteredDrives.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="py-12 text-center text-gray-500">
+                    {drives.length === 0
+                      ? "No placement drives created yet."
+                      : "No placement drives match your current filters."}
+                    <div className="mt-3">
+                      {drives.length === 0 ? (
+                        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Create drive</span>
+                        </ConsoleButton>
+                      ) : (
+                        <ConsoleButton
+                          onClick={() => {
+                            setActiveTab("all");
+                            setSearchQuery("");
+                            setCtcRange("all");
+                          }}
+                        >
+                          Clear filters
+                        </ConsoleButton>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                visibleDrives.map((drive) => {
+                  const companyName = drive.companyName || drive.company?.name || "Company";
+                  const roleTitle = drive.jobRoleTitle || drive.jobRole?.title || drive.title;
+                  const statusMeta = DRIVE_STATUS_META[drive.status] || DRIVE_STATUS_META.UPCOMING;
+
+                  return (
+                    <tr
+                      key={drive.id}
+                      onClick={() => navigate(`/drives/${drive.id}`)}
+                      className="hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded bg-[#111827] text-[#FECC00] font-bold text-xs flex items-center justify-center shrink-0 border border-gray-700">
+                            {getInitials(companyName)}
+                          </div>
+                          <div>
+                            <span className="font-bold text-[#111827] block">{companyName}</span>
+                            <span className="text-gray-500 text-[11px]">{roleTitle}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono">
+                        <span className="block font-medium text-[#111827]">
+                          {formatDriveDate(drive.driveDate)}
+                        </span>
+                        <span className="text-gray-500 text-[11px] font-sans">
+                          {drive.venue || "Venue TBD"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#111827] tabular-nums">
+                        {formatCTC(drive.packageLPA)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#111827] tabular-nums">
+                        <span title={drive.selectionsCount == null ? "Selection counts unavailable; refresh to retry" : "Active official selections, including declined offers"}>{drive.selectionsCount ?? "—"}</span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.badgeClass}`}
+                        >
+                          <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                          {statusMeta.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/drives/${drive.id}`);
+                          }}
+                          className="console-button console-button-secondary"
+                        >
+                          <span>Open Drive</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <Pagination currentPage={safePage} totalPages={totalPages} totalItems={filteredDrives.length} pageSize={pageSize} onPageChange={setCurrentPage} recordLabel="drives" />
+
+      {isSelectionModalOpen && <BulkPrnPasteModal isOpen onClose={() => setIsSelectionModalOpen(false)} drives={drives} onSaved={loadDrives} />}
+
+      {isCreateModalOpen && (
+        <CreateDriveModal
+          isOpen
+          onClose={() => setIsCreateModalOpen(false)}
+          onDriveCreated={(newDrive) => {
+            if (newDrive?.id) {
+              navigate(`/drives/${newDrive.id}`);
+            } else {
+              loadDrives();
+            }
+          }}
+        />
+      )}
+    </main>
   );
 }
 
