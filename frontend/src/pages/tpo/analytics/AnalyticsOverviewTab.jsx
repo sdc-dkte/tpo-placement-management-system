@@ -30,7 +30,7 @@ import YearlyProgressionPanel from "./YearlyProgressionPanel";
  * Filterable institutional placement metrics, all-branch matrix,
  * monthly momentum, top recruiters & multi-year trends.
  */
-export default function AnalyticsOverviewTab({ onOpenReports }) {
+export default function AnalyticsOverviewTab({ onSeasonChange }) {
   const navigate = useNavigate();
   const { logout } = useAuth();
 
@@ -49,11 +49,18 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isYearlyLoading, setIsYearlyLoading] = useState(false);
+  const [loadedScope, setLoadedScope] = useState({
+    academicYear: DEFAULT_FILTERS.academicYear,
+    departmentId: DEFAULT_FILTERS.departmentId,
+    companyId: DEFAULT_FILTERS.companyId,
+  });
   const [validationError, setValidationError] = useState(null);
   const [accessDeniedError, setAccessDeniedError] = useState(null);
   const [serverError, setServerError] = useState(null);
 
   const requestCounterRef = useRef(0);
+  const yearlyRequestCounterRef = useRef(0);
 
   const handleHttpError = useCallback(
     async (err) => {
@@ -126,6 +133,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
   const fetchAnalytics = useCallback(
     async (activeFilters, { background = false, initialRefError = null } = {}) => {
       const requestId = ++requestCounterRef.current;
+      const yearlyReqId = ++yearlyRequestCounterRef.current;
 
       if (background) {
         setIsRefreshing(true);
@@ -344,7 +352,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         }
 
         // /analytics/yearly
-        if (!rangeError) {
+        if (!rangeError && yearlyReqId === yearlyRequestCounterRef.current) {
           if (yearlySettled.status === "fulfilled") {
             setYearlyAnalytics(
               Array.isArray(yearlySettled.value?.data)
@@ -359,6 +367,12 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
 
         if (requestId !== requestCounterRef.current) return;
 
+        setLoadedScope({
+          academicYear: activeFilters.academicYear,
+          departmentId: activeFilters.departmentId,
+          companyId: activeFilters.companyId,
+        });
+
         if (firstServerFailure) {
           setServerError(firstServerFailure);
         }
@@ -366,6 +380,50 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         if (requestId === requestCounterRef.current) {
           setIsLoading(false);
           setIsRefreshing(false);
+        }
+      }
+    },
+    [handleHttpError]
+  );
+
+  const fetchYearlyOnly = useCallback(
+    async (activeFilters) => {
+      const yearlyReqId = ++yearlyRequestCounterRef.current;
+      const rangeError = validateYearRange(
+        activeFilters.fromYear,
+        activeFilters.toYear
+      );
+      setValidationError(rangeError);
+      setServerError(null);
+
+      if (rangeError) {
+        setYearlyAnalytics([]);
+        setIsYearlyLoading(false);
+        return;
+      }
+
+      setIsYearlyLoading(true);
+      try {
+        const res = await getAnalyticsYearlyApi({
+          fromYear: activeFilters.fromYear,
+          toYear: activeFilters.toYear,
+          departmentId: activeFilters.departmentId || undefined,
+        });
+        if (yearlyReqId !== yearlyRequestCounterRef.current) return;
+        setYearlyAnalytics(Array.isArray(res?.data) ? res.data : []);
+      } catch (err) {
+        if (yearlyReqId !== yearlyRequestCounterRef.current) return;
+        const handled = await handleHttpError(err);
+        if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
+        if (handled === "SERVER_OR_OTHER" && err?.status !== 404) {
+          setServerError(
+            extractApiErrorMessage(err, "Failed to load yearly progression data.")
+          );
+        }
+        setYearlyAnalytics(null);
+      } finally {
+        if (yearlyReqId === yearlyRequestCounterRef.current) {
+          setIsYearlyLoading(false);
         }
       }
     },
@@ -392,11 +450,19 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
   const handleFilterChange = (field, value) => {
     const nextFilters = { ...filters, [field]: value };
     setFilters(nextFilters);
+    if (field === "academicYear") {
+      onSeasonChange?.(value);
+    }
+    if (field === "fromYear" || field === "toYear") {
+      fetchYearlyOnly(nextFilters);
+      return;
+    }
     fetchAnalytics(nextFilters, { background: true });
   };
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    onSeasonChange?.(DEFAULT_FILTERS.academicYear);
     fetchAnalytics(DEFAULT_FILTERS, { background: true });
   };
 
@@ -652,6 +718,12 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
     isCohortFallback,
   ]);
 
+  const isKpiScopePending =
+    isRefreshing &&
+    (loadedScope.academicYear !== filters.academicYear ||
+      loadedScope.departmentId !== filters.departmentId ||
+      loadedScope.companyId !== filters.companyId);
+
   if (accessDeniedError) {
     return (
       <section className="bg-white border border-red-200 rounded p-6 flex items-start gap-3">
@@ -680,7 +752,6 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
         onFilterChange={handleFilterChange}
         onResetFilters={handleResetFilters}
         onRefresh={handleRefresh}
-        onOpenReports={onOpenReports}
       />
 
       {/* Non-blocking 500 / Server Error Banner with Retry */}
@@ -705,7 +776,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
       )}
 
       {/* 5 Scoped KPI Cards */}
-      <AnalyticsKpiStrip kpis={kpis} isLoading={isLoading} />
+      <AnalyticsKpiStrip kpis={kpis} isLoading={isLoading || isKpiScopePending} />
 
       {/* Middle Row: All-Branch Matrix + Monthly Momentum SVG Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -737,7 +808,7 @@ export default function AnalyticsOverviewTab({ onOpenReports }) {
             fromYear={filters.fromYear}
             toYear={filters.toYear}
             validationError={validationError}
-            isLoading={isLoading}
+            isLoading={isLoading || isYearlyLoading}
           />
         </div>
       </div>

@@ -431,7 +431,7 @@ export default function TpoDriveDetailPage() {
         setFeedback({ type: updated?.isEligible ? "success" : "error", text: updated?.isEligible ? `${student.name} is now eligible for this drive.` : `Student details saved. ${updated?.reasons?.join(" ") || "Eligibility could not be confirmed; refresh the roster."}` });
       }} />}
 
-      {editingDrive && <EditDriveModal drive={drive} onClose={() => setEditingDrive(false)} onSaved={async () => { const res = await getDriveByIdApi(drive.id); setDrive(res.data); await refreshRosters(); }} />}
+      {editingDrive && <EditDriveModal driveId={drive.id} onClose={() => setEditingDrive(false)} onSaved={async () => { const res = await getDriveByIdApi(drive.id); setDrive(res.data); await refreshRosters(); setFeedback({ type: "success", text: "Drive changes saved." }); }} />}
       {isBulkPrnOpen && <BulkPrnPasteModal
         isOpen={isBulkPrnOpen}
         onClose={() => setIsBulkPrnOpen(false)}

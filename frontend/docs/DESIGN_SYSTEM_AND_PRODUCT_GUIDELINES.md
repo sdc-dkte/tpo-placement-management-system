@@ -295,3 +295,22 @@ Use `src/components/console/ConsoleUI.jsx` and the `console-*` component styles 
 - Use `console-form` and `console-dialog` on form dialogs to keep field heights, corners, heading typography, borders and elevation aligned. Avoid adding custom button sizes or extra yellow accents for secondary actions.
 
 Do not change workflow policy or fabricate account/academic context to fill a layout. Shared styling should remain scoped to these page families so unfinished dashboard/company/analytics screens are unaffected.
+
+
+## Console UI maintenance
+
+Drives, students, companies and analytics use `ConsolePageHeader` inside `console-page`. Use one page title, followed by the page's controls and data; avoid additional decorative introduction cards. Analytics keeps a single section-tab strip.
+
+- Keep operational controls at least 36px tall on desktop and 44px on small screens. Use the shared `DriveStatusBadge` for drive lifecycle colors.
+- Summaries stay compact on mobile. `ConsoleFilterPanel` collapses secondary filters on small screens while keeping search visible.
+- Render `ConsoleEmptyState` outside horizontally scrolling tables so the message and recovery actions remain visible.
+- Use native dialogs with `useDialogModal` for focus containment, focus restoration and background scroll locking. Form dialogs guard pending saves and confirm discarding edits.
+- Drive links open `/drives/:driveId`.
+- Label page-scoped student exports **Export current page**; selected exports retain their explicit selection scope.
+
+
+## TPO navigation and control sizing
+
+The TPO shell uses a 288px sidebar on screens at least 1024px wide. Smaller screens use a modal navigation drawer so the workspace keeps its width. Navigation rows are at least 48px tall, with 14px labels and 20px icons; account details and sign out occupy a separate footer. The navigation area scrolls independently on short screens. Keep the gold accent on the active item and use visible keyboard focus.
+
+Within the TPO shell, shared buttons, search fields and selects use 40px desktop heights and 44px on phones. Buttons, selects and filter tabs use 14px text. Apply these through the shared console classes rather than page-specific size overrides.

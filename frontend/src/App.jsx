@@ -14,15 +14,17 @@ import StudentDossierPage from './pages/student/StudentDossierPage';
 import StudentDrivesPage from './pages/student/StudentDrivesPage';
 import StudentGuidePage from './pages/student/StudentGuidePage';
 import StudentLayout from './pages/student/StudentLayout';
-import ProtectedRoute from './components/auth/ProtectedRoute';
+import ProtectedRoute, { UnsupportedRoleNotice } from './components/auth/ProtectedRoute';
+import { resolvePostAuthTarget } from './components/auth/authRouting';
 import PublicOnlyRoute from './components/auth/PublicOnlyRoute';
 
 function RootRedirect() {
-  const { user } = useAuth();
-  if (user?.role === 'STUDENT') {
-    return <Navigate to="/portal/dossier" replace />;
+  const { user, logout } = useAuth();
+  const target = resolvePostAuthTarget(user?.role);
+  if (target) {
+    return <Navigate to={target} replace />;
   }
-  return <Navigate to="/students" replace />;
+  return <UnsupportedRoleNotice role={user?.role} onLogout={logout} />;
 }
 
 function AppRoutes() {

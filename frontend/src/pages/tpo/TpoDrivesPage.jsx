@@ -1,314 +1,157 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  Plus,
-  ChevronRight,
-  Loader2,
-  AlertCircle,
-} from "lucide-react";
-import { getAllDrivesApi } from "../../api/drives";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowUpDown, Plus, RefreshCw } from "lucide-react";
+import { getAllDrivesApi, getDrivePageApi, getDrivesApi } from "../../api/drives";
 import { getDashboardOverviewApi } from "../../api/students";
-import {
-  DRIVE_STATUS_META,
-  formatCTC,
-  formatDriveDate,
-  getInitials,
-} from "../../utils/drives";
-import { ConsolePageHeader, ConsoleButton, ConsoleMetrics, ConsoleFilterTabs, ConsoleSearch } from "../../components/console/ConsoleUI";
-import Pagination from "./student-directory/Pagination";
+import { formatCTC, formatDriveDate, getInitials } from "../../utils/drives";
+import { ConsoleButton, ConsoleEmptyState, ConsoleFilterTabs, ConsoleMetrics, ConsolePageHeader, ConsoleSearch, DriveStatusBadge } from "../../components/console/ConsoleUI";
 import CreateDriveModal from "./drives/CreateDriveModal";
+import EditDriveModal from "./drives/EditDriveModal";
 import BulkPrnPasteModal from "./drives/BulkPrnPasteModal";
+import Pagination from "./student-directory/Pagination";
 
+const PAGE_SIZE = 20;
 const STATUS_TABS = [
-  { key: "all", label: "All Drives" },
-  { key: "ONGOING", label: "Ongoing" },
-  { key: "UPCOMING", label: "Upcoming" },
-  { key: "COMPLETED", label: "Completed" },
-  { key: "CANCELLED", label: "Cancelled" },
+  { key: "ALL", label: "All drives", countKey: "total" },
+  { key: "ONGOING", label: "Ongoing", countKey: "ongoing" },
+  { key: "UPCOMING", label: "Upcoming", countKey: "upcoming" },
+  { key: "COMPLETED", label: "Completed", countKey: "completed" },
+  { key: "CANCELLED", label: "Cancelled", countKey: "cancelled" },
 ];
 
 export default function TpoDrivesPage() {
   const navigate = useNavigate();
-
+  const [searchParams, setSearchParams] = useSearchParams();
   const [drives, setDrives] = useState([]);
-  const [overviewStats, setOverviewStats] = useState({
-    activeDrives: 0,
-    upcomingDrives: 0,
-    placedStudents: null,
-  });
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const [activeTab, setActiveTab] = useState("all");
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
-  const [searchQuery, setSearchQuery] = useState("");
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
+  const [counts, setCounts] = useState({});
+  const [placedStudents, setPlacedStudents] = useState(null);
+  const [activeTab, setActiveTab] = useState("ALL");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [sortOrder, setSortOrder] = useState("asc");
   const [ctcRange, setCtcRange] = useState("all");
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isSelectionModalOpen, setIsSelectionModalOpen] = useState(false);
-  const loadSequenceRef = useRef(0);
-  const mountedRef = useRef(true);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showSelections, setShowSelections] = useState(false);
+  const [editingDriveId, setEditingDriveId] = useState(null);
+  const [feedback, setFeedback] = useState("");
+  const [selectionDrives, setSelectionDrives] = useState([]);
+  const [loadingSelectionDrives, setLoadingSelectionDrives] = useState(false);
+  const requests = useRef({ revision: 0 }).current;
+  const selectionRequests = useRef({ revision: 0 }).current;
+  const showCreate = searchParams.get("create") === "1";
+
+  const setShowCreate = (open) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (open) next.set("create", "1"); else next.delete("create");
+      return next;
+    }, { replace: true });
+  };
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const loadDrives = useCallback(async () => {
-    const seq = ++loadSequenceRef.current;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [drivesRes, overviewRes] = await Promise.all([
-        getAllDrivesApi({ sortBy: "createdAt", sortOrder: "desc" }),
-        getDashboardOverviewApi().catch(() => null),
-      ]);
-      if (!mountedRef.current || seq !== loadSequenceRef.current) return;
-
-      const drivesList = (drivesRes.data || []).map((drive) => ({
-        ...drive,
-        selectionsCount: drive.selectionsCount ?? null,
-      }));
-      setDrives(drivesList);
-
-      const ongoingCount = drivesList.filter((d) => d.status === "ONGOING").length;
-      const upcomingCount = drivesList.filter((d) => d.status === "UPCOMING").length;
-      setOverviewStats({
-        activeDrives: ongoingCount,
-        upcomingDrives: upcomingCount,
-        placedStudents: overviewRes?.data?.placedStudents ?? null,
-      });
-    } catch (err) {
-      if (mountedRef.current && seq === loadSequenceRef.current) {
-        setError(err.message || "Failed to load placement drives.");
-      }
-    } finally {
-      if (mountedRef.current && seq === loadSequenceRef.current) {
-        setIsLoading(false);
-      }
+    const version = ++requests.revision;
+    setLoading(true);
+    setError("");
+    const responses = await Promise.allSettled([
+      getDrivePageApi({ page, limit: PAGE_SIZE, search, status: activeTab, ctcRange, sortBy: "driveDate", sortOrder }),
+      getDashboardOverviewApi(),
+      ...["ALL", "ONGOING", "UPCOMING", "COMPLETED", "CANCELLED"].map(status => getDrivesApi({ status, limit: 1 })),
+    ]);
+    if (version !== requests.revision) return;
+    const [list, overview, ...totals] = responses;
+    setPlacedStudents(overview.status === "fulfilled" ? overview.value.data?.placedStudents ?? null : null);
+    setCounts(Object.fromEntries(["total", "ongoing", "upcoming", "completed", "cancelled"].map((key, i) => [key, totals[i].status === "fulfilled" ? totals[i].value.pagination?.total : null])));
+    if (list.status === "fulfilled") {
+      const result = list.value;
+      const totalPages = result.pagination?.totalPages || 0;
+      if (page > Math.max(1, totalPages)) { setPage(Math.max(1, totalPages)); return; }
+      setDrives(result.data || []);
+      setPagination(result.pagination || { total: 0, totalPages: 0 });
+    } else {
+      setError(list.reason.message || "Unable to load recruitment drives.");
     }
-  }, []);
+    setLoading(false);
+  }, [page, search, activeTab, ctcRange, sortOrder, requests]);
 
   useEffect(() => {
     loadDrives();
-  }, [loadDrives]);
+    return () => { requests.revision++; };
+  }, [loadDrives, requests]);
+  useEffect(() => () => { selectionRequests.revision++; }, [selectionRequests]);
 
-  const statusCounts = useMemo(() => {
-    const counts = { all: drives.length, ONGOING: 0, UPCOMING: 0, COMPLETED: 0, CANCELLED: 0 };
-    for (const d of drives) {
-      if (counts[d.status] !== undefined) counts[d.status] += 1;
+  const openSelections = async () => {
+    const version = ++selectionRequests.revision;
+    setLoadingSelectionDrives(true);
+    try {
+      const result = await getAllDrivesApi();
+      if (version !== selectionRequests.revision) return;
+      setSelectionDrives(result.data);
+      setShowSelections(true);
+    } catch (err) {
+      if (version === selectionRequests.revision) setError(err.message || "Unable to load drives for selection review.");
+    } finally {
+      if (version === selectionRequests.revision) setLoadingSelectionDrives(false);
     }
-    return counts;
-  }, [drives]);
+  };
+  const hasFilters = Boolean(search || activeTab !== "ALL" || ctcRange !== "all");
+  const clearFilters = () => { setSearchInput(""); setSearch(""); setActiveTab("ALL"); setCtcRange("all"); setPage(1); };
 
-  const filteredDrives = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return drives.filter((drive) => {
-      if (activeTab !== "all" && drive.status !== activeTab) return false;
-      if (q) {
-        const hay = `${drive.title || ""} ${drive.companyName || drive.company?.name || ""} ${
-          drive.jobRoleTitle || drive.jobRole?.title || ""
-        }`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      const ctc = Number(drive.packageLPA) || 0;
-      if (ctcRange === "high" && ctc <= 10) return false;
-      if (ctcRange === "mid" && (ctc < 6 || ctc > 10)) return false;
-      if (ctcRange === "low" && ctc >= 6) return false;
-      return true;
-    });
-  }, [drives, activeTab, searchQuery, ctcRange]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredDrives.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const visibleDrives = filteredDrives.slice((safePage - 1) * pageSize, safePage * pageSize);
-
-  const upcomingCompanies = useMemo(
-    () =>
-      drives
-        .filter((d) => d.status === "UPCOMING")
-        .map((d) => d.companyName || d.company?.name)
-        .filter(Boolean)
-        .slice(0, 3),
-    [drives]
-  );
-
-  return (
-    <main className="console-page">
-      <ConsolePageHeader title="Placement drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, student eligibility and official selections." busy={isLoading} actions={<>
-        <ConsoleButton onClick={loadDrives} disabled={isLoading}>Refresh drives</ConsoleButton>
-        <ConsoleButton disabled={isLoading || !drives.some(drive => drive.status !== "CANCELLED")} onClick={() => setIsSelectionModalOpen(true)}>Preview &amp; record selections</ConsoleButton>
-        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}><Plus className="h-4 w-4" />Create drive</ConsoleButton>
-      </>} />
-      {error && (
-        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-          <span>{error}</span><button type="button" onClick={loadDrives} disabled={isLoading} className="underline">Retry</button>
+  return <main className="console-page flex-1">
+    <ConsolePageHeader title="Recruitment drives" breadcrumbs={[{ label: "Placement drives" }]} description="Manage recruitment schedules, eligibility, candidate rosters and selections." busy={loading} actions={<>
+      <ConsoleButton onClick={openSelections} disabled={loadingSelectionDrives || !counts.total}>{loadingSelectionDrives ? "Loading drives…" : "Record selections"}</ConsoleButton>
+      <ConsoleButton variant="primary" onClick={() => setShowCreate(true)}><Plus className="h-4 w-4" />Post new drive</ConsoleButton>
+    </>} />
+    <ConsoleMetrics items={[
+      { label: "Total drives", value: counts.total ?? "—", description: "All recruitment records" },
+      { label: "Ongoing", value: counts.ongoing ?? "—", description: "Recruitment in progress" },
+      { label: "Upcoming", value: counts.upcoming ?? "—", description: "Scheduled recruitment" },
+      { label: "Completed", value: counts.completed ?? "—", description: "Concluded recruitment" },
+    ]} footer={placedStudents == null ? "Placed-student total unavailable; refresh to retry." : `${placedStudents} placed students across all drives`} />
+    {error && <div role="alert" className="console-section border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"><span>{error}</span><ConsoleButton onClick={loadDrives}>Retry</ConsoleButton></div>}
+    {feedback && <p role="status" className="console-section border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{feedback}</p>}
+    <section className="console-section p-4 space-y-4" aria-label="Recruitment drives">
+      <ConsoleFilterTabs label="Filter drives by status" items={STATUS_TABS.map(tab => ({ ...tab, count: counts[tab.countKey] ?? undefined }))} value={activeTab} onChange={value => { setActiveTab(value); setPage(1); }} />
+      <div className="console-filter-controls">
+        <ConsoleSearch label="Search drives" value={searchInput} onChange={setSearchInput} placeholder="Search company, role or drive…" />
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Filter drives by CTC" value={ctcRange} onChange={event => { setCtcRange(event.target.value); setPage(1); }} className="console-select">
+            <option value="all">CTC: All packages</option>
+            <option value="high">CTC: Above ₹10 LPA</option>
+            <option value="mid">CTC: ₹6–10 LPA</option>
+            <option value="low">CTC: Below ₹6 LPA</option>
+          </select>
+          {hasFilters && <ConsoleButton onClick={clearFilters}>Clear filters</ConsoleButton>}
+          <ConsoleButton onClick={() => { setSortOrder(value => value === "asc" ? "desc" : "asc"); setPage(1); }}><ArrowUpDown className="h-4 w-4" />Date: {sortOrder === "asc" ? "earliest" : "latest"}</ConsoleButton>
+          <ConsoleButton onClick={loadDrives} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</ConsoleButton>
         </div>
-      )}
-
-      <ConsoleMetrics items={[
-        { label: "Ongoing drives", value: overviewStats.activeDrives, description: "Recruitment drives currently in progress" },
-        { label: "Upcoming drives", value: overviewStats.upcomingDrives, description: upcomingCompanies.join(", ") || "No upcoming visits scheduled" },
-        { label: "Placed students", value: overviewStats.placedStudents ?? "—", description: overviewStats.placedStudents == null ? "Placement totals unavailable; refresh to retry" : "Active students with selected or accepted offers", tone: "success" },
-      ]} footer={`${drives.length} recruitment drives in the placement console`} />
-
-      <section className="console-section p-4 space-y-4">
-        <ConsoleFilterTabs label="Filter drives by status" items={STATUS_TABS.map(tab => ({ ...tab, count: statusCounts[tab.key] }))} value={activeTab} onChange={value => { setActiveTab(value); setCurrentPage(1); }} />
-        <div className="console-filter-controls">
-          <div className="flex flex-wrap items-center gap-2">
-            <ConsoleSearch label="Search placement drives" value={searchQuery} onChange={value => { setSearchQuery(value); setCurrentPage(1); }} placeholder="Search company or role…" />
-
-            <select
-              value={ctcRange}
-              onChange={(e) => { setCtcRange(e.target.value); setCurrentPage(1); }}
-              aria-label="Filter drives by CTC"
-              className="console-select"
-            >
-              <option value="all">CTC: All Packages</option>
-              <option value="high">&gt; ₹10.00 LPA</option>
-              <option value="mid">₹6.00 – ₹10.00 LPA</option>
-              <option value="low">&lt; ₹6.00 LPA</option>
-            </select>
-          </div>
-
-          <span className="text-xs text-gray-500 tabular-nums">
-            Showing {filteredDrives.length} of {drives.length} drives
-          </span>
-        </div>
-
+      </div>
+      {loading ? <p role="status" className="py-12 text-center text-sm text-gray-500">Loading recruitment drives…</p> : error ? null : drives.length === 0 ? <ConsoleEmptyState title={hasFilters ? "No drives match your filters" : "No recruitment drives yet"} message={hasFilters ? "Clear the filters or try another company or role." : "Post a drive to set its schedule, eligibility and candidate roster."} actions={hasFilters ? <ConsoleButton onClick={clearFilters}>Clear filters</ConsoleButton> : <ConsoleButton onClick={() => setShowCreate(true)}>Post new drive</ConsoleButton>} /> : <>
         <div className="console-table-wrap">
-          <table className="console-table">
-            <thead>
-              <tr className="bg-slate-50 text-gray-600 font-semibold border-b border-[#E5E7EB]">
-                <th className="py-2.5 px-3">COMPANY &amp; ROLE</th>
-                <th className="py-2.5 px-3">DRIVE DATE &amp; VENUE</th>
-                <th className="py-2.5 px-3 text-right">PACKAGE (CTC)</th>
-                <th className="py-2.5 px-3 text-right">SELECTIONS</th>
-                <th className="py-2.5 px-3">STATUS</th>
-                <th className="py-2.5 px-3 text-center">ACTION</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5E7EB]">
-              {isLoading ? (
-                <tr>
-                  <td colSpan="6" className="py-12 text-center text-gray-500">
-                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#111827]" />
-                    <span>Loading placement drives...</span>
-                  </td>
-                </tr>
-              ) : filteredDrives.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="py-12 text-center text-gray-500">
-                    {drives.length === 0
-                      ? "No placement drives created yet."
-                      : "No placement drives match your current filters."}
-                    <div className="mt-3">
-                      {drives.length === 0 ? (
-                        <ConsoleButton variant="primary" onClick={() => setIsCreateModalOpen(true)}>
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Create drive</span>
-                        </ConsoleButton>
-                      ) : (
-                        <ConsoleButton
-                          onClick={() => {
-                            setActiveTab("all");
-                            setSearchQuery("");
-                            setCtcRange("all");
-                          }}
-                        >
-                          Clear filters
-                        </ConsoleButton>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                visibleDrives.map((drive) => {
-                  const companyName = drive.companyName || drive.company?.name || "Company";
-                  const roleTitle = drive.jobRoleTitle || drive.jobRole?.title || drive.title;
-                  const statusMeta = DRIVE_STATUS_META[drive.status] || DRIVE_STATUS_META.UPCOMING;
-
-                  return (
-                    <tr
-                      key={drive.id}
-                      onClick={() => navigate(`/drives/${drive.id}`)}
-                      className="hover:bg-slate-50 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded bg-[#111827] text-[#FECC00] font-bold text-xs flex items-center justify-center shrink-0 border border-gray-700">
-                            {getInitials(companyName)}
-                          </div>
-                          <div>
-                            <span className="font-bold text-[#111827] block">{companyName}</span>
-                            <span className="text-gray-500 text-[11px]">{roleTitle}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono">
-                        <span className="block font-medium text-[#111827]">
-                          {formatDriveDate(drive.driveDate)}
-                        </span>
-                        <span className="text-gray-500 text-[11px] font-sans">
-                          {drive.venue || "Venue TBD"}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-[#111827] tabular-nums">
-                        {formatCTC(drive.packageLPA)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-[#111827] tabular-nums">
-                        <span title={drive.selectionsCount == null ? "Selection counts unavailable; refresh to retry" : "Active official selections, including declined offers"}>{drive.selectionsCount ?? "—"}</span>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.badgeClass}`}
-                        >
-                          <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                          {statusMeta.label}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/drives/${drive.id}`);
-                          }}
-                          className="console-button console-button-secondary"
-                        >
-                          <span>Open Drive</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
+          <table className="console-table min-w-[980px]">
+            <thead><tr><th>Company &amp; role</th><th>Date &amp; venue</th><th>Compensation</th><th>Status</th><th>Student pool</th><th>Actions</th></tr></thead>
+            <tbody>{drives.map(drive => <tr key={drive.id}>
+              <td><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-gray-200 bg-slate-50 text-xs font-semibold">{getInitials(drive.company?.name || drive.companyName)}</span><div className="min-w-0"><Link to={`/drives/${drive.id}`} className="font-semibold text-gray-900 hover:underline">{drive.company?.name || drive.companyName || "Company"}</Link><p className="mt-1 text-sm text-gray-600">{drive.jobRole?.title || drive.jobRoleTitle || drive.title}</p><p className="mt-1 text-xs text-gray-500">{(drive.eligibleDepartments || []).map(item => item.code || item.name).join(", ") || "Branch criteria not specified"}</p></div></div></td>
+              <td><p className="tabular-nums whitespace-nowrap">{formatDriveDate(drive.driveDate)}</p><p className="mt-1 text-xs text-gray-500">{drive.venue || "Venue to be announced"}</p></td>
+              <td className="tabular-nums font-semibold whitespace-nowrap">{formatCTC(drive.packageLPA)}</td>
+              <td><DriveStatusBadge status={drive.status} /></td>
+              <td className="tabular-nums"><p>{drive.participationsCount ?? "—"} participants</p><p className="mt-1 text-xs text-gray-500">{drive.selectionsCount ?? "—"} selected</p></td>
+              <td><div className="flex gap-2"><ConsoleButton onClick={() => { setFeedback(""); setEditingDriveId(drive.id); }} aria-label={`Edit ${drive.title}`}>Edit</ConsoleButton><Link className="console-button console-button-secondary" to={`/drives/${drive.id}`} aria-label={`Manage ${drive.company?.name || drive.companyName || drive.title}`}>Manage</Link></div></td>
+            </tr>)}</tbody>
           </table>
         </div>
-      </section>
-
-      <Pagination currentPage={safePage} totalPages={totalPages} totalItems={filteredDrives.length} pageSize={pageSize} onPageChange={setCurrentPage} recordLabel="drives" />
-
-      {isSelectionModalOpen && <BulkPrnPasteModal isOpen onClose={() => setIsSelectionModalOpen(false)} drives={drives} onSaved={loadDrives} />}
-
-      {isCreateModalOpen && (
-        <CreateDriveModal
-          isOpen
-          onClose={() => setIsCreateModalOpen(false)}
-          onDriveCreated={(newDrive) => {
-            if (newDrive?.id) {
-              navigate(`/drives/${newDrive.id}`);
-            } else {
-              loadDrives();
-            }
-          }}
-        />
-      )}
-    </main>
-  );
+        <Pagination currentPage={page} totalPages={pagination.totalPages} totalItems={pagination.total} pageSize={PAGE_SIZE} recordLabel="drives" onPageChange={setPage} />
+      </>}
+    </section>
+    {showCreate && <CreateDriveModal isOpen onClose={() => setShowCreate(false)} onDriveCreated={drive => { if (drive?.id) navigate(`/drives/${drive.id}`); else { clearFilters(); loadDrives(); } }} />}
+    {editingDriveId !== null && <EditDriveModal driveId={editingDriveId} onClose={() => setEditingDriveId(null)} onSaved={async () => { setFeedback("Drive changes saved."); await loadDrives(); }} />}
+    {showSelections && <BulkPrnPasteModal isOpen onClose={() => setShowSelections(false)} drives={selectionDrives} onSaved={loadDrives} />}
+  </main>;
 }

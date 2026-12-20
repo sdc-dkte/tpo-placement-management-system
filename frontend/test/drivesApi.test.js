@@ -41,3 +41,52 @@ test("drive actions use merged backend routes and propagate stale-version errors
     await server.close();
   }
 });
+
+test("CTC filtering includes later API pages and paginates the matching drives", async () => {
+  const server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), configFile: false, envDir: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false } });
+  const originalFetch = globalThis.fetch;
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const calls = [];
+  const packages = [null, "invalid", 0, -1, 5.99, 6, 10, 10.01];
+  const drives = Array.from({ length: 205 }, (_, i) => ({ id: i + 1, packageLPA: packages[i % packages.length] }));
+  let failedPage = null;
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null } });
+  globalThis.fetch = async url => {
+    const params = new URL(url, "http://localhost").searchParams;
+    calls.push(params);
+    const page = Number(params.get("page"));
+    const limit = Number(params.get("limit"));
+    if (page === failedPage) return new Response(JSON.stringify({ message: "Drive page unavailable." }), { status: 503 });
+    return new Response(JSON.stringify({ data: drives.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: drives.length, totalPages: Math.ceil(drives.length / limit) } }));
+  };
+  try {
+    const api = await server.ssrLoadModule("/src/api/drives.js");
+    const options = { status: "UPCOMING", search: "Engineer", sortBy: "driveDate", sortOrder: "asc", page: 2, limit: 20 };
+    const high = await api.getDrivePageApi({ ...options, ctcRange: "high" });
+    const expectedHigh = drives.filter(drive => Number(drive.packageLPA) > 10);
+    assert.deepEqual(high.data, expectedHigh.slice(20));
+    assert.deepEqual(high.pagination, { page: 2, limit: 20, total: expectedHigh.length, totalPages: 2 });
+    assert.ok(high.data.some(drive => drive.id > 100));
+    assert.deepEqual(calls.map(params => params.get("page")), ["1", "2", "3"]);
+    assert.ok(calls.every(params => params.get("status") === "UPCOMING" && params.get("search") === "Engineer" && params.get("sortBy") === "driveDate" && params.get("sortOrder") === "asc"));
+
+    const mid = await api.getDrivePageApi({ ctcRange: "mid", limit: 100 });
+    assert.deepEqual(mid.data, drives.filter(drive => [6, 10].includes(drive.packageLPA)));
+    const low = await api.getDrivePageApi({ ctcRange: "low", limit: 100, page: 99 });
+    assert.deepEqual(low.data, drives.filter(drive => drive.packageLPA === 5.99));
+    assert.equal(low.pagination.page, 1);
+
+    calls.length = 0;
+    const unfiltered = await api.getDrivePageApi(options);
+    assert.deepEqual(unfiltered.data, drives.slice(20, 40));
+    assert.equal(calls.length, 1);
+
+    failedPage = 2;
+    await assert.rejects(api.getDrivePageApi({ ctcRange: "high" }), /Drive page unavailable/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalStorage === undefined) delete globalThis.localStorage;
+    else Object.defineProperty(globalThis, "localStorage", originalStorage);
+    await server.close();
+  }
+});

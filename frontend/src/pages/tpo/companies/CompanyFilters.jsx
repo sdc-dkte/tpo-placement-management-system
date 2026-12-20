@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, X, Plus } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 export default function CompanyFilters({
     search,
@@ -7,7 +7,6 @@ export default function CompanyFilters({
     status,
     onStatusChange,
     onClear,
-    onAddCompany,
 }) {
     const hasFilters = search.trim() !== "" || status !== "ALL";
 
@@ -65,15 +64,6 @@ export default function CompanyFilters({
                             Clear
                         </button>
                     )}
-
-                    <button
-                        type="button"
-                        onClick={onAddCompany}
-                        className="px-4 py-2.5 rounded-md bg-[#FECC00] hover:bg-[#EABD00] text-gray-900 text-xs font-bold flex items-center gap-2"
-                    >
-                        <Plus className="w-4 h-4" />
-                        Add Company
-                    </button>
                 </div>
             </div>
         </div>

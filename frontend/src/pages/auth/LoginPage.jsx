@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
+import { resolvePostAuthTarget } from '../../components/auth/authRouting';
 import rajwadaImg from '../../assets/dkte-rajwada.jpg';
 import dkteLogo from '../../assets/dkte-logo.png';
 import {
@@ -18,10 +19,12 @@ import {
 } from 'lucide-react';
 
 const REMEMBER_EMAIL_KEY = 'dkte_tpo_remembered_email';
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [identifier, setIdentifier] = useState(
     () => localStorage.getItem(REMEMBER_EMAIL_KEY) || ''
@@ -51,6 +54,11 @@ export default function LoginPage() {
       return;
     }
 
+    if (!EMAIL_FORMAT_REGEX.test(trimmedId)) {
+      setErrorMessage('Please enter a valid institutional email address.');
+      return;
+    }
+
     if (!password) {
       setErrorMessage('Please enter your password.');
       return;
@@ -70,11 +78,8 @@ export default function LoginPage() {
         password,
       });
 
-      if (response?.user?.role === 'TPO') {
-        navigate('/students', { replace: true });
-      } else {
-        navigate('/portal/dossier', { replace: true });
-      }
+      const target = resolvePostAuthTarget(response?.user?.role, location.state?.from);
+      navigate(target || '/', { replace: true });
     } catch (err) {
       if (err.name === 'TypeError' || err.message === 'Failed to fetch') {
         setErrorMessage('Unable to connect to placement server. Please verify the backend is running.');
@@ -193,7 +198,7 @@ export default function LoginPage() {
           {errorMessage && (
             <div
               role="alert"
-              className="mb-5 p-3 rounded border border-red-200 bg-red-50 text-red-800 text-xs sm:text-sm flex items-start space-x-2.5 animate-fadeIn"
+              className="mb-5 p-3 rounded border border-red-200 bg-red-50 text-red-800 text-xs sm:text-sm flex items-start space-x-2.5"
             >
               <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 flex-shrink-0" />
               <div className="leading-snug">{errorMessage}</div>
@@ -277,6 +282,9 @@ export default function LoginPage() {
                   }}
                   onKeyDown={handlePasswordKey}
                   onKeyUp={handlePasswordKey}
+                  onFocus={handlePasswordKey}
+                  onClick={handlePasswordKey}
+                  onBlur={() => setIsCapsLockOn(false)}
                   placeholder="••••••••••••"
                   className="w-full pl-9 pr-10 py-2.5 text-sm bg-white border border-gray-300 rounded text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#FECC00] focus:border-gray-900 transition-colors"
                 />
@@ -294,7 +302,7 @@ export default function LoginPage() {
               {isCapsLockOn && (
                 <div
                   role="status"
-                  className="mt-1.5 flex items-center space-x-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded animate-fadeIn"
+                  className="mt-1.5 flex items-center space-x-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded"
                 >
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
                   <span className="font-medium">Caps Lock is ON</span>

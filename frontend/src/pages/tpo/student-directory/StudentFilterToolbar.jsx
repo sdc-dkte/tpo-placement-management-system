@@ -1,6 +1,6 @@
 import React from "react";
-import { ConsoleSearch } from "../../../components/console/ConsoleUI";
-import { RotateCcw, ChevronDown, UserPlus } from "lucide-react";
+import { ConsoleButton, ConsoleFilterPanel, ConsoleSearch } from "../../../components/console/ConsoleUI";
+import { RotateCcw, ChevronDown } from "lucide-react";
 
 export default function StudentFilterToolbar({
   searchQuery,
@@ -11,29 +11,33 @@ export default function StudentFilterToolbar({
   onBacklogFilterChange,
   statusFilter,
   onStatusFilterChange,
+  activeFilter = "ACTIVE",
+  onActiveFilterChange,
+  graduationYearFilter = "ALL",
+  onGraduationYearFilterChange,
   onClearFilters,
   totalCount,
   visibleCount,
-  onAddStudent,
 }) {
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     cgpaFilter !== "ALL" ||
     backlogFilter !== "ALL" ||
-    statusFilter !== "ALL";
+    statusFilter !== "ALL" ||
+    activeFilter !== "ACTIVE" ||
+    graduationYearFilter !== "ALL";
 
+  const activeCount = [cgpaFilter !== "ALL", backlogFilter !== "ALL", statusFilter !== "ALL", activeFilter !== "ACTIVE", graduationYearFilter !== "ALL"].filter(Boolean).length;
   return (
     <div className="console-filter-controls">
-      <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-        <ConsoleSearch label="Search students" value={searchQuery} onChange={onSearchChange} placeholder="Search student name, PRN…" />
-
-        {/* CGPA Aggregates Dropdown */}
+      <ConsoleSearch label="Search students" value={searchQuery} onChange={onSearchChange} placeholder="Search name or PRN…" />
+      <ConsoleFilterPanel activeCount={activeCount}>
         <div className="relative">
           <select
             value={cgpaFilter}
             onChange={(e) => onCgpaFilterChange(e.target.value)}
             aria-label="Filter by CGPA"
-            className="console-select appearance-none pr-8"
+            className="console-select appearance-none w-full pr-8"
           >
             <option value="ALL">CGPA: All Aggregates</option>
             <option value="9.0">CGPA: ≥ 9.0</option>
@@ -44,13 +48,12 @@ export default function StudentFilterToolbar({
           <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
-        {/* Backlogs Filter Dropdown */}
         <div className="relative">
           <select
             value={backlogFilter}
             onChange={(e) => onBacklogFilterChange(e.target.value)}
             aria-label="Filter by Backlogs"
-            className="console-select appearance-none pr-8"
+            className="console-select appearance-none w-full pr-8"
           >
             <option value="ALL">Backlogs: All</option>
             <option value="ZERO">Backlogs: 0 Active</option>
@@ -59,13 +62,12 @@ export default function StudentFilterToolbar({
           <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
-        {/* Status Dropdown */}
         <div className="relative">
           <select
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value)}
             aria-label="Filter by Placement Status"
-            className="console-select appearance-none pr-8"
+            className="console-select appearance-none w-full pr-8"
           >
             <option value="ALL">Status: All</option>
             <option value="PLACED">Status: Placed / Confirmed</option>
@@ -77,36 +79,43 @@ export default function StudentFilterToolbar({
           <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
-        {/* Clear Filters Button */}
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={onClearFilters}
-            className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-900 font-medium px-2 py-1 rounded-md hover:bg-gray-100 transition cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3 text-gray-400" />
-            <span>Clear Filters</span>
-          </button>
+        {onGraduationYearFilterChange && (
+          <div className="relative">
+            <select
+              value={graduationYearFilter}
+              onChange={(e) => onGraduationYearFilterChange(e.target.value)}
+              aria-label="Filter by Graduation Year"
+              className="console-select appearance-none w-full pr-8"
+            >
+              <option value="ALL">Batch: All Years</option>
+              <option value="2025">Batch: 2025</option>
+              <option value="2026">Batch: 2026</option>
+              <option value="2027">Batch: 2027</option>
+              <option value="2028">Batch: 2028</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         )}
-      </div>
 
-      {/* Right Controls: Showing Count & + Add Student CTA */}
-      <div className="flex items-center gap-3 ml-auto flex-wrap">
-        <div className="text-xs text-gray-500 font-medium whitespace-nowrap">
-          Showing <span className="font-semibold text-gray-900 tabular-nums">{visibleCount}</span> of{" "}
-          <span className="font-semibold text-gray-900 tabular-nums">{totalCount}</span>
-        </div>
-
-        {onAddStudent && (
-          <button
-            type="button"
-            onClick={onAddStudent}
-            className="px-3.5 py-1.5 rounded-md bg-dkte-gold hover:bg-dkte-gold-hover text-[#111827] text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer active:scale-[0.98]"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-[#111827]" />
-            <span>+ Add Student</span>
-          </button>
+        {onActiveFilterChange && (
+          <div className="relative">
+            <select
+              value={activeFilter}
+              onChange={(e) => onActiveFilterChange(e.target.value)}
+              aria-label="Filter by Account Status"
+              className="console-select appearance-none w-full pr-8"
+            >
+              <option value="ACTIVE">Account: Active</option>
+              <option value="INACTIVE">Account: Inactive</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         )}
+
+      </ConsoleFilterPanel>
+      <div className="flex w-full sm:w-auto items-center justify-between gap-3">
+        {hasActiveFilters && <ConsoleButton variant="quiet" onClick={onClearFilters}><RotateCcw className="h-4 w-4" />Clear filters</ConsoleButton>}
+        <p className="text-xs text-gray-500 tabular-nums">{visibleCount} matching of {totalCount} students</p>
       </div>
     </div>
   );

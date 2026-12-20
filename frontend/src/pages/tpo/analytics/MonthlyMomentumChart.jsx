@@ -22,6 +22,7 @@ export default function MonthlyMomentumChart({
   isLoading,
 }) {
   const [hoveredIndex, setHoveredIndex] = useState(null);
+  const [pinnedIndex, setPinnedIndex] = useState(null);
 
   const rows = Array.isArray(monthlyData) ? monthlyData : [];
   const hasAnyValues = rows.some(
@@ -56,7 +57,8 @@ export default function MonthlyMomentumChart({
   const groupWidth = rows.length > 0 ? plotWidth / rows.length : plotWidth;
   const barWidth = Math.min(12, Math.max(6, (groupWidth - 8) / 2));
 
-  const activeRow = hoveredIndex !== null ? rows[hoveredIndex] : null;
+  const activeIndex = hoveredIndex !== null ? hoveredIndex : pinnedIndex;
+  const activeRow = activeIndex !== null ? rows[activeIndex] ?? null : null;
 
   return (
     <section className="bg-white border border-[#E5E7EB] rounded p-4 sm:p-5 flex flex-col">
@@ -148,36 +150,45 @@ export default function MonthlyMomentumChart({
                 const acceptedY = padTop + plotHeight - acceptedH;
 
                 const shortMonth = SHORT_MONTHS[item.month] || String(item.month || "").slice(0, 3);
-                const isHovered = hoveredIndex === idx;
+                const isPinned = pinnedIndex === idx;
+                const isHighlighted = hoveredIndex === idx || isPinned;
+
+                const togglePin = () => {
+                  if (pinnedIndex === idx) {
+                    setPinnedIndex(null);
+                    setHoveredIndex((h) => (h === idx ? null : h));
+                  } else {
+                    setPinnedIndex(idx);
+                  }
+                };
 
                 return (
                   <g
                     key={item.month || idx}
                     tabIndex={0}
                     role="button"
+                    aria-pressed={isPinned}
                     aria-label={`${item.month}: ${selectedVal} selected, ${acceptedVal} offers accepted`}
                     onMouseEnter={() => setHoveredIndex(idx)}
-                    onMouseLeave={() => setHoveredIndex(null)}
+                    onMouseLeave={() => setHoveredIndex((prev) => (prev === idx ? null : prev))}
                     onFocus={() => setHoveredIndex(idx)}
-                    onBlur={() => setHoveredIndex(null)}
-                    onClick={() =>
-                      setHoveredIndex((prev) => (prev === idx ? null : idx))
-                    }
+                    onBlur={() => setHoveredIndex((prev) => (prev === idx ? null : prev))}
+                    onClick={togglePin}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setHoveredIndex((prev) => (prev === idx ? null : idx));
+                        togglePin();
                       }
                     }}
                     className="cursor-pointer focus:outline-none"
                   >
-                    {/* Hover / focus column highlight */}
+                    {/* Hover / focus / pinned column highlight */}
                     <rect
                       x={padLeft + idx * groupWidth + 2}
                       y={padTop}
                       width={Math.max(10, groupWidth - 4)}
                       height={plotHeight}
-                      fill={isHovered ? "#F1F5F9" : "transparent"}
+                      fill={isPinned ? "#FEF9C3" : isHighlighted ? "#F1F5F9" : "transparent"}
                     />
 
                     {/* Selected bar */}
@@ -210,7 +221,7 @@ export default function MonthlyMomentumChart({
                       y={chartHeight - 10}
                       textAnchor="middle"
                       className={`text-[10px] ${
-                        isHovered ? "fill-[#111827] font-semibold" : "fill-gray-500"
+                        isHighlighted ? "fill-[#111827] font-semibold" : "fill-gray-500"
                       }`}
                     >
                       {shortMonth}
@@ -227,6 +238,7 @@ export default function MonthlyMomentumChart({
               <>
                 <span className="font-semibold text-[#111827]">
                   {activeRow.month}
+                  {pinnedIndex === activeIndex && hoveredIndex === null ? " (Pinned)" : ""}
                 </span>
                 <span className="tabular-nums">
                   Drives: <strong className="text-[#111827]">{activeRow.totalDrives}</strong> ·

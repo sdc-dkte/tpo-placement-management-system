@@ -32,6 +32,9 @@ export async function getStudentsApi(params = {}) {
   if (params.status && params.status !== "ALL") {
     query.append("status", params.status);
   }
+  if (params.isActive !== undefined && params.isActive !== "ALL") {
+    query.append("isActive", String(params.isActive));
+  }
   if (params.sortBy) query.append("sortBy", params.sortBy);
   if (params.sortOrder) query.append("sortOrder", params.sortOrder);
 
@@ -63,15 +66,12 @@ export async function getDashboardOverviewApi() {
   return apiClient("/dashboard/overview");
 }
 
-/**
- * Upload student CSV batch file.
- */
-export async function uploadStudentBatchCsvApi(file) {
+async function postStudentBatchCsv(endpoint, file) {
   const formData = new FormData();
   formData.append("file", file);
 
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch("/api/v1/import/students", {
+  const response = await fetch(`/api/v1${endpoint}`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -92,6 +92,20 @@ export async function uploadStudentBatchCsvApi(file) {
   }
 
   return data;
+}
+
+/**
+ * Dry-run validate student CSV batch file without committing database writes.
+ */
+export async function validateStudentBatchCsvApi(file) {
+  return postStudentBatchCsv("/import/students/validate", file);
+}
+
+/**
+ * Upload student CSV batch file.
+ */
+export async function uploadStudentBatchCsvApi(file) {
+  return postStudentBatchCsv("/import/students", file);
 }
 
 /**
@@ -169,11 +183,7 @@ export async function getStudentDocumentsApi(studentId) {
   return apiClient(`/students/${studentId}/documents`);
 }
 
-/**
- * Download a verified candidate document with authentication.
- * Matches backend: GET /api/v1/documents/:documentId/download
- */
-export async function downloadStudentDocumentApi(documentId, fileName) {
+async function openOrDownloadDocument(documentId, fileName, mode = "download") {
   const token = localStorage.getItem("tpo_auth_token");
   const response = await fetch(`/api/v1/documents/${documentId}/download`, {
     headers: {
@@ -183,18 +193,58 @@ export async function downloadStudentDocumentApi(documentId, fileName) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
-    throw new Error(errorData?.message || `Failed to download document (${response.status})`);
+    throw new Error(
+      errorData?.message ||
+        `Failed to ${mode === "view" ? "open" : "download"} document (${response.status})`
+    );
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const data = await response.json().catch(() => null);
+    if (!data?.downloadUrl) {
+      throw new Error(data?.message || "Document download URL was not provided.");
+    }
+    if (mode === "view") {
+      window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = data.downloadUrl;
+    a.download = fileName || `document-${documentId}`;
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
   }
 
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
+  const blobUrl = URL.createObjectURL(
+    mode === "view" ? new Blob([blob], { type: contentType || "application/pdf" }) : blob
+  );
+
+  if (mode === "view") {
+    window.open(blobUrl, "_blank", "noopener,noreferrer");
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    return;
+  }
+
   const a = document.createElement("a");
-  a.href = url;
+  a.href = blobUrl;
   a.download = fileName || `document-${documentId}.pdf`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+}
+
+/**
+ * Download a verified candidate document with authentication.
+ * Matches backend: GET /api/v1/documents/:documentId/download
+ */
+export async function downloadStudentDocumentApi(documentId, fileName) {
+  return openOrDownloadDocument(documentId, fileName, "download");
 }
 
 /**
@@ -202,25 +252,8 @@ export async function downloadStudentDocumentApi(documentId, fileName) {
  * Matches backend: GET /api/v1/documents/:documentId/download
  */
 export async function viewStudentDocumentApi(documentId) {
-  const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`/api/v1/documents/${documentId}/download`, {
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => null);
-    throw new Error(errorData?.message || `Failed to open document (${response.status})`);
-  }
-
-  const blob = await response.blob();
-  const contentType = response.headers.get("content-type") || "application/pdf";
-  const blobUrl = URL.createObjectURL(new Blob([blob], { type: contentType }));
-  window.open(blobUrl, "_blank");
+  return openOrDownloadDocument(documentId, undefined, "view");
 }
-
-
 
 /**
  * Fetch the authenticated student's own profile.
@@ -237,35 +270,85 @@ export async function getMyPlacementDrivesApi() {
   return apiClient("/students/me/drives");
 }
 
-
+/**
+ * Fetch documents uploaded by the authenticated student.
+ * Backend: GET /api/v1/documents/student
+ */
+export async function getMyDocumentsApi() {
+  return apiClient("/documents/student");
+}
 
 /**
- * Upload the authenticated student's resume.
- * Backend: POST /api/v1/documents/student
- * Fields: file, documentType
- * Allowed: PDF, maximum 5 MB.
+ * Delete a document uploaded by the authenticated student.
+ * Backend: DELETE /api/v1/documents/student/:id
  */
-export async function uploadMyResumeApi(file) {
-  if (!file) {
-    throw new Error("Please select a resume file.");
+export async function deleteMyDocumentApi(documentId) {
+  return apiClient(`/documents/student/${documentId}`, {
+    method: "DELETE",
+  });
+}
+
+const SUPPORTED_DOCUMENT_TYPES = new Set([
+  "RESUME",
+  "TRANSCRIPT",
+  "CERTIFICATE",
+  "OTHER",
+]);
+
+function isAllowedDocumentFile(file, documentType) {
+  const name = (file.name || "").toLowerCase();
+  const isPdf = file.type === "application/pdf" || name.endsWith(".pdf");
+  if (documentType === "RESUME") {
+    return isPdf;
+  }
+  const isImage =
+    file.type === "image/jpeg" ||
+    file.type === "image/png" ||
+    name.endsWith(".jpg") ||
+    name.endsWith(".jpeg") ||
+    name.endsWith(".png");
+  return isPdf || isImage;
+}
+
+/**
+ * Upload a document for the authenticated student.
+ * Backend: POST /api/v1/documents/student
+ * Fields: file, documentType (RESUME, TRANSCRIPT, CERTIFICATE, OTHER)
+ * Allowed: PDF (or JPG/PNG for non-resume), maximum 5 MB.
+ */
+export async function uploadMyDocumentApi(file, documentType = "RESUME") {
+  const normalizedType = String(documentType || "RESUME").trim().toUpperCase();
+
+  if (!SUPPORTED_DOCUMENT_TYPES.has(normalizedType)) {
+    throw new Error("Unsupported document type.");
   }
 
-  if (file.type !== "application/pdf") {
-    throw new Error("Only PDF files are allowed.");
+  if (!file) {
+    throw new Error("Please select a file to upload.");
+  }
+
+  if (!isAllowedDocumentFile(file, normalizedType)) {
+    throw new Error(
+      normalizedType === "RESUME"
+        ? "Only PDF files are allowed for resumes."
+        : "Only PDF, JPG, JPEG, and PNG files are allowed."
+    );
+  }
+
+  if (file.size === 0) {
+    throw new Error("The selected file is empty.");
   }
 
   const MAX_FILE_SIZE = 5 * 1024 * 1024;
-
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error("Resume must not exceed 5 MB.");
+    throw new Error("Document must not exceed 5 MB.");
   }
 
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("documentType", "RESUME");
+  formData.append("documentType", normalizedType);
 
   const token = localStorage.getItem("tpo_auth_token");
-
   const response = await fetch("/api/v1/documents/student", {
     method: "POST",
     headers: {
@@ -281,15 +364,32 @@ export async function uploadMyResumeApi(file) {
 
   if (!response.ok) {
     const error = new Error(
-      data.message || `Resume upload failed (${response.status})`
+      data.message || `Document upload failed (${response.status})`
     );
-
     error.status = response.status;
     error.data = data;
-
     throw error;
   }
 
   return data;
+}
+
+/**
+ * Upload the authenticated student's resume.
+ * Backend: POST /api/v1/documents/student
+ */
+export async function uploadMyResumeApi(file) {
+  return uploadMyDocumentApi(file, "RESUME");
+}
+
+/**
+ * Change the authenticated user's password.
+ * Backend: POST /api/v1/auth/change-password
+ */
+export async function changeMyPasswordApi({ currentPassword, newPassword }) {
+  return apiClient("/auth/change-password", {
+    method: "POST",
+    body: { currentPassword, newPassword },
+  });
 }
 

@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     X,
     Globe,
@@ -23,6 +23,9 @@ import {
     deleteJobRoleApi,
     updateCompanyApi,
 } from "../../../api/companies";
+
+import { useDialogModal } from "../../../hooks/useDialogModal";
+import { DriveStatusBadge } from "../../../components/console/ConsoleUI";
 
 const TABS = [
     { id: "roles", label: "Job Roles", icon: BriefcaseBusiness },
@@ -67,6 +70,7 @@ function formatDate(value) {
 
 function StatusBadge({ status }) {
     const normalized = String(status || "UNKNOWN").toUpperCase();
+    if (["UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"].includes(normalized)) return <DriveStatusBadge status={normalized} />;
 
     const styles = {
         ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -76,6 +80,8 @@ function StatusBadge({ status }) {
         OFFER_DECLINED: "bg-rose-50 text-rose-700 border-rose-200",
         COMPLETED: "bg-emerald-50 text-emerald-700 border-emerald-200",
         CANCELLED: "bg-rose-50 text-rose-700 border-rose-200",
+        UPCOMING: "bg-blue-50 text-blue-700 border-blue-200",
+        ONGOING: "bg-amber-50 text-amber-700 border-amber-200",
         SCHEDULED: "bg-blue-50 text-blue-700 border-blue-200",
         IN_PROGRESS: "bg-amber-50 text-amber-700 border-amber-200",
     };
@@ -145,6 +151,7 @@ function RoleForm({ initialData, onSave, onCancel, saving }) {
     return (
         <form
             onSubmit={handleSubmit}
+            noValidate
             className="p-4 border border-[#E5E7EB] rounded-md bg-slate-50 space-y-3"
         >
             <h4 className="text-sm font-bold text-gray-900">
@@ -227,12 +234,22 @@ function RoleForm({ initialData, onSave, onCancel, saving }) {
     );
 }
 
-function RolesTab({ companyId, roles, onRolesChange }) {
+function RolesTab({ companyId, roles, drives = [], onRolesChange }) {
     const [showForm, setShowForm] = useState(false);
     const [editingRole, setEditingRole] = useState(null);
+    const [confirmDeleteRoleId, setConfirmDeleteRoleId] = useState(null);
+    const [deletingRoleId, setDeletingRoleId] = useState(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [feedback, setFeedback] = useState("");
+
+    const driveCountByRoleId = drives.reduce((acc, drive) => {
+        const roleId = drive?.jobRoleId ?? drive?.jobRole?.id;
+        if (roleId) {
+            acc[roleId] = (acc[roleId] || 0) + 1;
+        }
+        return acc;
+    }, {});
 
     const handleSave = async (payload) => {
         setSaving(true);
@@ -272,12 +289,7 @@ function RolesTab({ companyId, roles, onRolesChange }) {
     };
 
     const handleDelete = async (role) => {
-        const confirmed = window.confirm(
-            `Delete "${role.title}"? This action cannot be undone.`
-        );
-
-        if (!confirmed) return;
-
+        setDeletingRoleId(role.id);
         setError("");
         setFeedback("");
 
@@ -285,6 +297,7 @@ function RolesTab({ companyId, roles, onRolesChange }) {
             await deleteJobRoleApi(role.id);
 
             onRolesChange(roles.filter((item) => item.id !== role.id));
+            setConfirmDeleteRoleId(null);
             setFeedback("Job role deleted successfully.");
         } catch (err) {
             if (err.status === 409) {
@@ -294,6 +307,9 @@ function RolesTab({ companyId, roles, onRolesChange }) {
             } else {
                 setError(err.message || "Unable to delete job role.");
             }
+            setConfirmDeleteRoleId(null);
+        } finally {
+            setDeletingRoleId(null);
         }
     };
 
@@ -377,6 +393,7 @@ function RolesTab({ companyId, roles, onRolesChange }) {
                                     <p className="mt-2 text-[11px] text-gray-500">
                                         {role._count?.placementDrives ??
                                             role.placementDriveCount ??
+                                            driveCountByRoleId[role.id] ??
                                             0}{" "}
                                         associated drives
                                     </p>
@@ -388,6 +405,7 @@ function RolesTab({ companyId, roles, onRolesChange }) {
                                         onClick={() => {
                                             setEditingRole(role);
                                             setShowForm(true);
+                                            setConfirmDeleteRoleId(null);
                                             setError("");
                                         }}
                                         className="p-2 rounded-md text-gray-500 hover:bg-gray-100"
@@ -398,7 +416,10 @@ function RolesTab({ companyId, roles, onRolesChange }) {
 
                                     <button
                                         type="button"
-                                        onClick={() => handleDelete(role)}
+                                        onClick={() => {
+                                            setConfirmDeleteRoleId(role.id);
+                                            setError("");
+                                        }}
                                         className="p-2 rounded-md text-rose-600 hover:bg-rose-50"
                                         aria-label={`Delete ${role.title}`}
                                     >
@@ -406,6 +427,32 @@ function RolesTab({ companyId, roles, onRolesChange }) {
                                     </button>
                                 </div>
                             </div>
+
+                            {confirmDeleteRoleId === role.id && (
+                                <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs text-rose-700 font-medium">
+                                        Delete &ldquo;{role.title}&rdquo;? This action cannot be undone.
+                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteRoleId(null)}
+                                            disabled={deletingRoleId === role.id}
+                                            className="px-2.5 py-1.5 rounded border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDelete(role)}
+                                            disabled={deletingRoleId === role.id}
+                                            className="px-2.5 py-1.5 rounded bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white disabled:opacity-50"
+                                        >
+                                            {deletingRoleId === role.id ? "Deleting..." : "Confirm Delete"}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>
@@ -663,7 +710,11 @@ export default function CompanyDetailDrawer({
     onClose,
     onEdit,
     onCompanyUpdated,
+    refreshKey = 0,
+    disableEscape = false,
 }) {
+    const dialogRef = useRef(null);
+    useDialogModal(dialogRef, isOpen);
     const [details, setDetails] = useState(null);
     const [activeTab, setActiveTab] = useState("roles");
     const [loading, setLoading] = useState(false);
@@ -671,6 +722,7 @@ export default function CompanyDetailDrawer({
     const [updatingStatus, setUpdatingStatus] = useState(false);
 
     const companyId = company?.id;
+    const prevRefreshKeyRef = useRef(refreshKey);
 
     const fetchDetails = useCallback(async () => {
         if (!companyId) return;
@@ -703,16 +755,13 @@ export default function CompanyDetailDrawer({
     }, [isOpen, companyId, fetchDetails]);
 
     useEffect(() => {
-        if (!isOpen) return;
+        if (refreshKey === prevRefreshKeyRef.current) return;
+        prevRefreshKeyRef.current = refreshKey;
 
-        const handleEscape = (event) => {
-            if (event.key === "Escape") onClose();
-        };
-
-        window.addEventListener("keydown", handleEscape);
-
-        return () => window.removeEventListener("keydown", handleEscape);
-    }, [isOpen, onClose]);
+        if (isOpen && companyId) {
+            fetchDetails();
+        }
+    }, [isOpen, companyId, refreshKey, fetchDetails]);
 
     const handleStatusToggle = async () => {
         if (!details || updatingStatus) return;
@@ -755,21 +804,14 @@ export default function CompanyDetailDrawer({
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-40">
-            <button
-                type="button"
-                aria-label="Close company details"
-                onClick={onClose}
-                className="absolute inset-0 bg-black/30 cursor-default"
-            />
-
-            <aside className="absolute right-0 top-0 h-full w-full max-w-2xl bg-white border-l border-[#E5E7EB] flex flex-col">
+        <dialog ref={dialogRef} aria-labelledby="company-details-title" onCancel={event => { event.preventDefault(); if (!disableEscape && !updatingStatus) onClose(); }} className="console-dialog console-drawer console-form fixed inset-y-0 left-auto right-0 m-0 p-0 h-dvh max-h-none w-full max-w-2xl border border-gray-200 bg-white">
+            <div className="flex flex-col h-full min-h-0">
                 <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
                     <div>
                         <p className="text-[11px] uppercase tracking-wide font-bold text-gray-400">
                             Company Directory
                         </p>
-                        <h2 className="text-base font-bold text-gray-900 mt-1">
+                        <h2 id="company-details-title" tabIndex={-1} className="text-base font-bold text-gray-900 mt-1">
                             Company Details
                         </h2>
                     </div>
@@ -900,6 +942,7 @@ export default function CompanyDetailDrawer({
                                 <RolesTab
                                     companyId={details.id}
                                     roles={details.jobRoles || []}
+                                    drives={details.placementDrives || []}
                                     onRolesChange={handleRolesChange}
                                 />
                             )}
@@ -914,7 +957,7 @@ export default function CompanyDetailDrawer({
                         </div>
                     </>
                 ) : null}
-            </aside>
-        </div>
+            </div>
+        </dialog>
     );
 }
