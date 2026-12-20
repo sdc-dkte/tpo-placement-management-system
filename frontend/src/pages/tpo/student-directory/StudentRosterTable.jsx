@@ -93,9 +93,9 @@ export default function StudentRosterTable({
   };
 
   return (
-    <div className="bg-white border border-[#E5E7EB] rounded overflow-hidden shadow-xs">
+    <div className="console-table-wrap">
       <div className="overflow-x-auto max-h-[70vh]">
-        <table className="w-full text-left border-collapse">
+        <table className="console-table">
           <thead className="sticky top-0 bg-slate-50/95 backdrop-blur z-10 border-b border-[#E5E7EB]">
             <tr className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider h-10 select-none">
               <th className="pl-4 py-2 w-10">

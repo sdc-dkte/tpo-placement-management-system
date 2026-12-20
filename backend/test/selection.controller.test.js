@@ -1814,6 +1814,127 @@ test("preview: does not write or update any selection records", async () => {
   );
 });
 
+test("preview: active TPO-approved exception makes an otherwise ineligible student READY without writing", async () => {
+  db.tables.driveEligibilityException.push({
+    id: 1,
+    studentId: 8,
+    driveId: 1,
+    isActive: true,
+  });
+
+  const before = structuredClone(db.tables.studentSelection);
+
+  const res = await previewSelections({
+    driveId: 1,
+    packageLPA: 10,
+    prns: ["24UCS002"],
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.summary.ready, 1);
+  assert.equal(res.body.data.summary.blocked, 0);
+  assert.equal(res.body.data.results[0].prn, "24UCS002");
+  assert.equal(res.body.data.results[0].outcome, "READY");
+  assert.equal(res.body.data.results[0].reason, "ELIGIBLE");
+  assert.equal(eligibilityCalls.length, 1);
+  assert.equal(eligibilityCalls[0].args[4], true);
+  assert.deepEqual(db.tables.studentSelection, before);
+});
+
+test("preview: inactive student with an active exception remains BLOCKED", async () => {
+  db.tables.user.find(u => u.id === 18).isActive = false;
+  db.tables.driveEligibilityException.push({
+    id: 1,
+    studentId: 8,
+    driveId: 1,
+    isActive: true,
+  });
+
+  const res = await previewSelections({
+    driveId: 1,
+    packageLPA: 10,
+    prns: ["24UCS002"],
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.summary.ready, 0);
+  assert.equal(res.body.data.summary.blocked, 1);
+  assert.equal(res.body.data.results[0].outcome, "BLOCKED");
+  assert.equal(res.body.data.results[0].reason, "STUDENT_INACTIVE");
+});
+
+test("preview and bulk selection: 2-letter institutional PRN format is accepted", async () => {
+  db.tables.user.push({
+    id: 21,
+    name: "Two Letter Student",
+    email: "22cs001@x.edu",
+    role: "STUDENT",
+    isActive: true,
+  });
+  db.tables.student.push({
+    id: 11,
+    userId: 21,
+    PRN: "22CS001",
+    departmentId: 1,
+    graduationYear: 2026,
+    academicPathway: "HSC",
+    CGPA: 8.5,
+    tenthPercentage: 85,
+    twelfthPercentage: 80,
+    diplomaPercentage: null,
+    activeBacklogs: 0,
+  });
+
+  const previewRes = await previewSelections({
+    driveId: 1,
+    packageLPA: 10,
+    prns: ["22CS001"],
+  });
+
+  assert.equal(previewRes.status, 200);
+  assert.equal(previewRes.body.data.summary.ready, 1);
+  assert.equal(previewRes.body.data.results[0].outcome, "READY");
+
+  const bulkRes = await createBulkSelections({
+    driveId: 1,
+    packageLPA: 10,
+    prns: ["22CS001"],
+  });
+
+  assert.equal(bulkRes.status, 200);
+  assert.equal(bulkRes.body.data.successful, 1);
+  assert.equal(bulkRes.body.data.results[0].status, "SUCCESS");
+});
+
+test("bulk selection: mid-loop drive cancellation returns DRIVE_CLOSED instead of INTERNAL_ERROR", async () => {
+  const realTransaction = prismaRef.$transaction;
+  let calls = 0;
+  prismaRef.$transaction = async (fn) => {
+    calls += 1;
+    if (calls === 2) {
+      db.tables.placementDrive.find(d => d.id === 1).status = "CANCELLED";
+    }
+    return realTransaction(fn);
+  };
+
+  try {
+    const bulkRes = await createBulkSelections({
+      driveId: 1,
+      packageLPA: 10,
+      prns: ["24UCS001", "24UCS003"],
+    });
+
+    assert.equal(bulkRes.status, 200);
+    assert.equal(bulkRes.body.data.successful, 1);
+    assert.equal(bulkRes.body.data.failed, 1);
+    assert.equal(bulkRes.body.data.results[0].status, "SUCCESS");
+    assert.equal(bulkRes.body.data.results[1].status, "FAILED");
+    assert.equal(bulkRes.body.data.results[1].code, "DRIVE_CLOSED");
+  } finally {
+    prismaRef.$transaction = realTransaction;
+  }
+});
+
 // ------------------------------------------------------------------
 // 11, 12, 13. Detail and offer status
 // ------------------------------------------------------------------

@@ -1,5 +1,6 @@
-import React, { useRef, useEffect } from "react";
-import { Search, RotateCcw, ChevronDown, UserPlus } from "lucide-react";
+import React from "react";
+import { ConsoleSearch } from "../../../components/console/ConsoleUI";
+import { RotateCcw, ChevronDown, UserPlus } from "lucide-react";
 
 export default function StudentFilterToolbar({
   searchQuery,
@@ -15,20 +16,6 @@ export default function StudentFilterToolbar({
   visibleCount,
   onAddStudent,
 }) {
-  const searchInputRef = useRef(null);
-
-  // Global ⌘K / Ctrl+K shortcut listener to focus search input
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     cgpaFilter !== "ALL" ||
@@ -36,23 +23,9 @@ export default function StudentFilterToolbar({
     statusFilter !== "ALL";
 
   return (
-    <div className="bg-white border border-[#E5E7EB] rounded-lg p-3 flex items-center justify-between flex-wrap gap-3 shadow-xs">
-      <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-[280px]">
-        {/* Search Input with ⌘K Badge */}
-        <div className="relative flex-1 min-w-[240px] max-w-sm">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search candidate name, PRN..."
-            className="w-full bg-slate-50/70 border border-gray-300 rounded-md pl-9 pr-12 py-1.5 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-gray-900 focus:bg-white transition"
-          />
-          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] bg-white border border-gray-200 text-gray-400 px-1 py-0.5 rounded font-mono shadow-2xs pointer-events-none">
-            ⌘K
-          </kbd>
-        </div>
+    <div className="console-filter-controls">
+      <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+        <ConsoleSearch label="Search students" value={searchQuery} onChange={onSearchChange} placeholder="Search student name, PRN…" />
 
         {/* CGPA Aggregates Dropdown */}
         <div className="relative">
@@ -60,7 +33,7 @@ export default function StudentFilterToolbar({
             value={cgpaFilter}
             onChange={(e) => onCgpaFilterChange(e.target.value)}
             aria-label="Filter by CGPA"
-            className="appearance-none bg-white border border-gray-300 rounded-md pl-3 pr-8 py-1.5 text-xs text-gray-700 font-medium focus:outline-none focus:border-gray-900 cursor-pointer hover:border-gray-400 transition"
+            className="console-select appearance-none pr-8"
           >
             <option value="ALL">CGPA: All Aggregates</option>
             <option value="9.0">CGPA: ≥ 9.0</option>
@@ -77,7 +50,7 @@ export default function StudentFilterToolbar({
             value={backlogFilter}
             onChange={(e) => onBacklogFilterChange(e.target.value)}
             aria-label="Filter by Backlogs"
-            className="appearance-none bg-white border border-gray-300 rounded-md pl-3 pr-8 py-1.5 text-xs text-gray-700 font-medium focus:outline-none focus:border-gray-900 cursor-pointer hover:border-gray-400 transition"
+            className="console-select appearance-none pr-8"
           >
             <option value="ALL">Backlogs: All</option>
             <option value="ZERO">Backlogs: 0 Active</option>
@@ -92,7 +65,7 @@ export default function StudentFilterToolbar({
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value)}
             aria-label="Filter by Placement Status"
-            className="appearance-none bg-white border border-gray-300 rounded-md pl-3 pr-8 py-1.5 text-xs text-gray-700 font-medium focus:outline-none focus:border-gray-900 cursor-pointer hover:border-gray-400 transition"
+            className="console-select appearance-none pr-8"
           >
             <option value="ALL">Status: All</option>
             <option value="PLACED">Status: Placed / Confirmed</option>

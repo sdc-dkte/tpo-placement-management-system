@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Trash2, X, Loader2 } from "lucide-react";
 
 export default function DeleteConfirmModal({
@@ -9,12 +9,33 @@ export default function DeleteConfirmModal({
   selectedCount = 0,
   isBulk = false,
 }) {
+  const dialogRef = useRef(null);
+  const busyRef = useRef(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    setDeleteError(null);
+    const opener = document.activeElement;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [isOpen]);
+
+  const requestClose = () => {
+    if (busyRef.current) return;
+    onClose();
+  };
 
   if (!isOpen) return null;
 
   const handleConfirm = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setIsDeleting(true);
     setDeleteError(null);
     try {
@@ -24,28 +45,29 @@ export default function DeleteConfirmModal({
       console.error("Delete confirmation error:", err);
       setDeleteError(err.message || "Failed to remove candidate record.");
     } finally {
+      busyRef.current = false;
       setIsDeleting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="delete-confirm-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        requestClose();
+      }}
+      className="console-form console-dialog m-auto p-0 w-full max-w-md bg-white border border-[#E5E7EB] rounded-lg shadow-2xl overflow-hidden animate-fadeIn"
+    >
+      <div className="p-6">
+        <div className="flex items-start gap-4">
+          <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+            <Trash2 className="w-5 h-5" />
+          </div>
 
-      {/* Modal Dialog */}
-      <div className="relative w-full max-w-md bg-white border border-[#E5E7EB] rounded-lg shadow-2xl overflow-hidden z-10 animate-fadeIn">
-        <div className="p-6">
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
-              <Trash2 className="w-5 h-5" />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <h2 className="text-sm font-bold text-gray-900 tracking-tight">
+          <div className="flex-1 min-w-0">
+            <h2 id="delete-confirm-title" className="text-sm font-bold text-gray-900 tracking-tight">
                 {isBulk
                   ? `Remove ${selectedCount} Selected Candidates?`
                   : `Remove Candidate: ${student?.name || "Student"}?`}
@@ -79,7 +101,7 @@ export default function DeleteConfirmModal({
               )}
 
               {deleteError && (
-                <div className="mt-3 p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-700 text-xs flex items-center gap-1.5">
+                <div role="alert" className="mt-3 p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-700 text-xs flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 flex-shrink-0" />
                   <span>{deleteError}</span>
                 </div>
@@ -88,8 +110,10 @@ export default function DeleteConfirmModal({
 
             <button
               type="button"
-              onClick={onClose}
-              className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+              onClick={requestClose}
+              disabled={isDeleting}
+              aria-label="Close delete confirmation"
+              className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -99,9 +123,9 @@ export default function DeleteConfirmModal({
           <div className="mt-6 flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={isDeleting}
-              className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition cursor-pointer"
+              className="console-button console-button-secondary"
             >
               Cancel
             </button>
@@ -124,8 +148,7 @@ export default function DeleteConfirmModal({
               )}
             </button>
           </div>
-        </div>
       </div>
-    </div>
+    </dialog>
   );
 }

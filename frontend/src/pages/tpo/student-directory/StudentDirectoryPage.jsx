@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   UploadCloud,
   Download,
-  RefreshCw,
+  UserPlus,
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   deleteStudentApi,
 } from "../../../api/students";
 
+import { ConsolePageHeader, ConsoleButton } from "../../../components/console/ConsoleUI";
 import StudentStatsBar from "./StudentStatsBar";
 import BranchFilterChips from "./BranchFilterChips";
 import StudentFilterToolbar from "./StudentFilterToolbar";
@@ -416,6 +417,7 @@ export default function StudentDirectoryPage() {
         type: "error",
         message: err.message || `Failed to remove candidate ${studentToDelete.name}.`,
       });
+      throw err;
     }
 
     setTimeout(() => setActionFeedback(null), 5000);
@@ -438,6 +440,7 @@ export default function StudentDirectoryPage() {
           type: "error",
           message: err.message || `Failed to update candidate ${payload.name}.`,
         });
+        throw err;
       }
     } else {
       // 2. Create New Candidate
@@ -456,6 +459,7 @@ export default function StudentDirectoryPage() {
           type: "error",
           message: err.message || `Failed to onboard candidate ${payload.name}.`,
         });
+        throw err;
       }
     }
 
@@ -464,47 +468,16 @@ export default function StudentDirectoryPage() {
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#F8FAFC]">
-      {/* Top Header Bar */}
-      <header className="h-16 bg-white border-b border-[#E5E7EB] px-8 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-2 text-xs text-gray-500 font-medium select-none">
-          <span>Student Registry</span>
-          <span>/</span>
-          <span className="text-gray-900 font-semibold">Master Candidate Roster</span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs text-slate-700 font-medium select-none">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>AY 2025–26</span>
-          </div>
-
-          {/* Top Bar Action: Upload / Import Student CSV */}
-          <button
-            type="button"
-            onClick={() => setIsIngestionModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-md bg-dkte-gold hover:bg-dkte-gold-hover text-[#111827] text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer active:scale-[0.98]"
-          >
-            <UploadCloud className="w-4 h-4 text-[#111827]" />
-            <span>Upload Student CSV</span>
-          </button>
-
-          {/* Top Bar Action: Export Roster */}
-          <button
-            type="button"
-            onClick={() => handleExportRoster()}
-            className="px-3 py-1.5 rounded-md border border-gray-300 text-xs font-medium bg-white hover:bg-gray-50 text-gray-700 flex items-center gap-1.5 transition shadow-2xs cursor-pointer active:scale-[0.98]"
-          >
-            <Download className="w-3.5 h-3.5 text-gray-500" />
-            <span>Export Roster</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Page Content */}
-      <main className="p-8 space-y-5">
+      <main className="console-page">
+        <ConsolePageHeader title="Student directory" breadcrumbs={[{ label: "Student directory" }]} description={`Manage student records, academic credentials and placement outcomes across ${departments.length} departments.`} busy={isLoading} actions={<>
+          <ConsoleButton onClick={() => handleExportRoster()}><Download className="h-4 w-4" />Export roster</ConsoleButton>
+          <ConsoleButton onClick={() => setIsIngestionModalOpen(true)}><UploadCloud className="h-4 w-4" />Import CSV</ConsoleButton>
+          <ConsoleButton variant="primary" onClick={handleOpenAddStudent}><UserPlus className="h-4 w-4" />Add student</ConsoleButton>
+        </>} />
         {/* Action Feedback Notification Banner */}
         {actionFeedback && (
           <div
+            role={actionFeedback.type === "error" ? "alert" : "status"}
             className={`p-3 rounded text-xs flex items-center justify-between shadow-2xs animate-fadeIn border ${
               actionFeedback.type === "error"
                 ? "bg-rose-50 border-rose-200 text-rose-900"
@@ -533,42 +506,22 @@ export default function StudentDirectoryPage() {
           </div>
         )}
 
-        {/* Page Title Row */}
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
-              Institutional Student Placement Roster
-            </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-800">
-              Batch 2026
-            </span>
-            {isLoading && (
-              <RefreshCw className="w-3.5 h-3.5 text-amber-500 animate-spin ml-1" />
-            )}
-          </div>
-          <p className="text-xs text-gray-500 mt-1">
-            Centralized placement repository and academic credentials across {departments.length} registered departments.
-          </p>
-        </div>
-
         {/* Error Banner if API returned error */}
         {apiError && (
-          <div className="p-3.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
+          <div role="alert" className="p-3.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
               <span className="font-medium">{apiError}</span>
             </div>
-            <button
-              type="button"
+            <ConsoleButton
               onClick={() => {
                 fetchOverview();
                 fetchDepartments();
                 fetchStudents();
               }}
-              className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold text-[11px] hover:bg-rose-700 transition"
             >
               Retry API Call
-            </button>
+            </ConsoleButton>
           </div>
         )}
 
@@ -580,6 +533,7 @@ export default function StudentDirectoryPage() {
           syncStatus={syncStatus}
         />
 
+        <section className="console-section p-4 space-y-4" aria-label="Student roster">
         {/* 2. Department Filter Chips */}
         <BranchFilterChips
           selectedBranch={selectedBranch}
@@ -616,7 +570,6 @@ export default function StudentDirectoryPage() {
           onClearFilters={handleClearFilters}
           totalCount={reconciledKPIs.total}
           visibleCount={serverTotalCount}
-          onAddStudent={handleOpenAddStudent}
         />
 
         {/* 4. Candidate Roster Data Table */}
@@ -633,6 +586,8 @@ export default function StudentDirectoryPage() {
           onEditStudent={handleOpenEditStudent}
           onDeleteStudent={handleOpenDeleteStudent}
         />
+
+        </section>
 
         {/* 5. Pagination */}
         <Pagination

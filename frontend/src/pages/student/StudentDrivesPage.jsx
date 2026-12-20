@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { getMyPlacementDrivesApi } from '../../api/students';
+import { DRIVE_STATUS_META, formatCTC } from '../../utils/drives';
 
 function formatDate(date) {
   if (!date) return 'Date to be announced';
@@ -40,20 +40,11 @@ function getSortableDate(date) {
 }
 
 function formatPackage(value) {
-  if (value === null || value === undefined || value === '') {
-    return 'Not disclosed';
-  }
-
-  const amount = Number(value);
-
-  if (!Number.isFinite(amount)) {
-    return String(value);
-  }
-
-  return `₹${amount.toFixed(2)} LPA`;
+  const formatted = formatCTC(value);
+  return formatted === '—' ? 'Not disclosed' : formatted;
 }
 
-function EligibilityBadge({ isEligible }) {
+function EligibilityBadge({ isEligible, isExceptionApproved }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${isEligible
@@ -67,17 +58,26 @@ function EligibilityBadge({ isEligible }) {
         <AlertCircle size={14} aria-hidden="true" />
       )}
 
-      {isEligible ? 'Eligible' : 'Not Eligible'}
+      {isEligible
+        ? isExceptionApproved
+          ? 'Eligible · TPO exception'
+          : 'Eligible'
+        : 'Not Eligible'}
     </span>
   );
 }
 
 function DriveCard({ drive }) {
   const isEligible = drive.eligibility?.isEligible === true;
+  const isExceptionApproved = drive.eligibility?.isExceptionApproved === true;
 
   const reasons = Array.isArray(drive.eligibility?.reasons)
     ? drive.eligibility.reasons
     : [];
+  const failedCriteria = Array.isArray(drive.eligibility?.failedCriteria)
+    ? drive.eligibility.failedCriteria
+    : [];
+  const statusMeta = DRIVE_STATUS_META[drive.status];
 
   return (
     <article className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md">
@@ -93,9 +93,19 @@ function DriveCard({ drive }) {
             </div>
 
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-gray-900">
-                {drive.company?.name || 'Company to be announced'}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-gray-900">
+                  {drive.company?.name || 'Company to be announced'}
+                </h2>
+                {statusMeta && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
+                  >
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                    {statusMeta.label}
+                  </span>
+                )}
+              </div>
 
               <p className="mt-1 flex items-center gap-1.5 text-sm text-gray-600">
                 <BriefcaseBusiness
@@ -108,7 +118,10 @@ function DriveCard({ drive }) {
             </div>
           </div>
 
-          <EligibilityBadge isEligible={isEligible} />
+          <EligibilityBadge
+            isEligible={isEligible}
+            isExceptionApproved={isExceptionApproved}
+          />
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-5 border-t border-gray-100 pt-5 sm:grid-cols-3">
@@ -118,7 +131,7 @@ function DriveCard({ drive }) {
             </div>
 
             <div>
-              <p className="text-xs text-gray-400">Package / CTC</p>
+              <p className="text-xs text-gray-500">Package / CTC</p>
               <p className="mt-1 text-sm font-bold text-gray-900 tabular-nums">
                 {formatPackage(drive.packageLPA)}
               </p>
@@ -131,7 +144,7 @@ function DriveCard({ drive }) {
             </div>
 
             <div>
-              <p className="text-xs text-gray-400">Drive Date</p>
+              <p className="text-xs text-gray-500">Drive Date</p>
               <p className="mt-1 text-sm font-semibold text-gray-900">
                 {formatDate(drive.driveDate)}
               </p>
@@ -144,13 +157,22 @@ function DriveCard({ drive }) {
             </div>
 
             <div className="min-w-0">
-              <p className="text-xs text-gray-400">Venue</p>
+              <p className="text-xs text-gray-500">Venue</p>
               <p className="mt-1 break-words text-sm font-semibold text-gray-900">
                 {drive.venue || 'To be announced'}
               </p>
             </div>
           </div>
         </div>
+
+        {isEligible && isExceptionApproved && (
+          <p className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            TPO approval applies to this drive only.
+            {failedCriteria.length > 0
+              ? ` Waived checks: ${failedCriteria.join(' ')}`
+              : ''}
+          </p>
+        )}
 
         {!isEligible && reasons.length > 0 && (
           <div className="mt-5 rounded-lg border border-rose-100 bg-rose-50 p-4">
@@ -195,6 +217,7 @@ function DriveCard({ drive }) {
     </article>
   );
 }
+
 function SummaryCard({ title, value, icon: Icon, iconClass, valueClass }) {
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-5">
@@ -325,7 +348,7 @@ export default function StudentDrivesPage() {
     <div className="space-y-7">
       {/* Page Header */}
       <section aria-labelledby="drives-heading">
-        <div className="mb-3 flex items-center gap-2 text-xs text-gray-400">
+        <div className="mb-3 flex items-center gap-2 text-xs text-gray-500">
           <span>Student Portal</span>
           <span aria-hidden="true">/</span>
           <span className="text-gray-600">Placement Drives</span>

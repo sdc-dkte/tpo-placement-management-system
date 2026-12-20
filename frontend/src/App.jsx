@@ -1,11 +1,12 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import LoginPage from './pages/auth/LoginPage';
 import TpoLayout from './pages/tpo/TpoLayout';
 import TpoDashboardPage from './pages/tpo/TpoDashboardPage';
 import TpoDrivesPage from './pages/tpo/TpoDrivesPage';
+import TpoDriveDetailPage from './pages/tpo/drives/TpoDriveDetailPage';
 import TpoCompaniesPage from './pages/tpo/TpoCompaniesPage';
 import StudentDirectoryPage from './pages/tpo/student-directory/StudentDirectoryPage';
 import TpoAnalyticsPage from './pages/tpo/TpoAnalyticsPage';
@@ -24,9 +25,8 @@ function RootRedirect() {
   return <Navigate to="/students" replace />;
 }
 
-export default function App() {
+function AppRoutes() {
   return (
-    <BrowserRouter>
       <AuthProvider>
         <Routes>
           {/* Public Authentication Route */}
@@ -43,6 +43,7 @@ export default function App() {
               <Route element={<TpoLayout />}>
                 <Route path="/dashboard" element={<TpoDashboardPage />} />
                 <Route path="/drives" element={<TpoDrivesPage />} />
+                <Route path="/drives/:driveId" element={<TpoDriveDetailPage />} />
                 <Route path="/companies" element={<TpoCompaniesPage />} />
                 <Route path="/students" element={<StudentDirectoryPage />} />
                 <Route path="/analytics" element={<TpoAnalyticsPage />} />
@@ -71,6 +72,11 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
-    </BrowserRouter>
   );
+}
+
+const router = createBrowserRouter([{ path: "*", element: <AppRoutes /> }]);
+
+export default function App() {
+  return <RouterProvider router={router} />;
 }

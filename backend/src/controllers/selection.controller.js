@@ -312,7 +312,7 @@ async function createSelection(req, res) {
   }
 }
 
-const PRN_REGEX = /^\d{2}[A-Z]{3}\d{3}$/;
+const PRN_REGEX = /^\d{2}[A-Z]{2,4}\d{3,4}$/;
 const MAX_BULK_SIZE = 100;
 
 async function bulkCreateSelections(req, res) {
@@ -434,8 +434,7 @@ async function bulkCreateSelections(req, res) {
           prn: rawPRN,
           status: "FAILED",
           code: "INVALID_PRN_FORMAT",
-          message:
-            "PRN must contain 2 digits, 3 uppercase letters and 3 digits.",
+          message: "PRN must contain 2 digits, 2 to 4 uppercase letters, and 3 to 4 digits.",
         });
         continue;
       }
@@ -483,6 +482,13 @@ async function bulkCreateSelections(req, res) {
           selectionId: created.id,
         });
       } catch (e) {
+        const bulkFailures = {
+          STUDENT_INACTIVE: ["STUDENT_INACTIVE", "Inactive students cannot be selected."],
+          DRIVE_CLOSED: ["DRIVE_CLOSED", "Cannot create selections for a cancelled drive."],
+          COMPANY_INACTIVE: ["COMPANY_INACTIVE", "The drive's company is inactive."],
+          JOB_ROLE_COMPANY_MISMATCH: ["JOB_ROLE_COMPANY_MISMATCH", "The drive job role must belong to the same company as the drive."],
+        };
+
         if (
           e.code === "P2002" ||
           e.code === "OFFICIAL_SELECTION_EXISTS"
@@ -494,14 +500,9 @@ async function bulkCreateSelections(req, res) {
             message:
               "Student already has an official selection.",
           });
-        } else if (e.code === "STUDENT_INACTIVE") {
-          results.push({
-            prn,
-            status: "FAILED",
-            code: "STUDENT_INACTIVE",
-            message:
-              "Inactive students cannot be selected.",
-          });
+        } else if (bulkFailures[e.code]) {
+          const [code, message] = bulkFailures[e.code];
+          results.push({ prn, status: "FAILED", code, message });
         } else if (e.code === "NOT_ELIGIBLE") {
           results.push({
             prn,
@@ -705,6 +706,21 @@ async function previewSelections(req, res) {
       students.map(student => [student.PRN, student])
     );
 
+    const studentIds = students.map(student => student.id);
+    const activeExceptions = studentIds.length
+      ? await prisma.driveEligibilityException.findMany({
+          where: {
+            driveId,
+            studentId: { in: studentIds },
+            isActive: true,
+          },
+          select: { studentId: true },
+        })
+      : [];
+    const exceptionStudentIds = new Set(
+      activeExceptions.map(exception => exception.studentId)
+    );
+
     // 15. Prepare eligibility inputs once
     const eligibleBranchIds = drive.eligibleBranches.map(
       branch => branch.departmentId
@@ -724,7 +740,7 @@ async function previewSelections(req, res) {
           prn: rawPRN,
           outcome: "BLOCKED",
           reason: "INVALID_PRN_FORMAT",
-          message: "PRN format is invalid.",
+          message: "PRN must contain 2 digits, 2 to 4 uppercase letters, and 3 to 4 digits.",
         });
         continue;
       }
@@ -790,18 +806,15 @@ async function previewSelections(req, res) {
         continue;
       }
 
-      // 20. Ignore voided historical selections
-      const studentForEligibility = {
-        ...student,
-        selection: null,
-      };
+      const isExceptionApproved = exceptionStudentIds.has(student.id);
 
-      // 21. Evaluate eligibility
+      // 20. Evaluate eligibility
       const evaluation = evaluateStudentEligibility(
-        studentForEligibility,
+        student,
         drive.eligibilityCriteria,
         eligibleBranchIds,
-        eligibleYears
+        eligibleYears,
+        isExceptionApproved
       );
 
       if (!evaluation.isEligible) {
@@ -820,7 +833,9 @@ async function previewSelections(req, res) {
         prn,
         outcome: "READY",
         reason: "ELIGIBLE",
-        message: "Student is eligible for selection.",
+        message: evaluation.isExceptionApproved
+          ? "Student is eligible via an approved TPO exception."
+          : "Student is eligible for selection.",
       });
     }
 
