@@ -8,11 +8,15 @@ import {
   BarChart3,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/useAuth";
 
 import { useDialogModal } from "../../hooks/useDialogModal";
+
+const SIDEBAR_STORAGE_KEY = "tpo.sidebar.collapsed";
 
 const NAV_ITEMS = [
   {
@@ -42,9 +46,19 @@ const NAV_ITEMS = [
   },
 ];
 
+function readCollapsedPreference() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage?.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export default function TpoLayout() {
   const menuRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsedPreference);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -59,6 +73,18 @@ export default function TpoLayout() {
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Storage may be unavailable in restricted contexts.
+      }
+      return next;
+    });
+  };
 
   const handleLogout = async () => {
     if (isLoggingOut) return;
@@ -82,18 +108,44 @@ export default function TpoLayout() {
     return name.slice(0, 2).toUpperCase();
   };
 
-  const navContent = (
+  const displayName = user?.name || "TPO Administrator";
+  const displayEmail = user?.email || "Training & Placement";
+
+  const renderNavContent = ({ collapsed = false, showCollapseToggle = false } = {}) => (
     <div className="tpo-sidebar-content">
       <div className="tpo-sidebar-brand">
-        <img src="/dkte-logo.png" alt="DKTE" className="h-8 w-auto object-contain self-start" />
-        <div>
-          <p className="text-lg font-semibold tracking-tight text-white">Placement console</p>
-          <p className="mt-1 text-[13px] leading-5 text-slate-400">Training &amp; Placement Cell</p>
+        <div className={`flex items-center ${collapsed ? "flex-col gap-3" : "justify-between gap-3"}`}>
+          <img
+            src="/dkte-logo.png"
+            alt="DKTE"
+            className={collapsed ? "w-11 h-auto object-contain" : "h-8 w-auto object-contain"}
+          />
+          {showCollapseToggle && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!collapsed}
+              aria-controls="tpo-desktop-sidebar"
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="tpo-sidebar-toggle"
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
+            </button>
+          )}
         </div>
+        {!collapsed && (
+          <div>
+            <p className="text-lg font-semibold tracking-tight text-white">Placement console</p>
+            <p className="mt-1 text-[13px] leading-5 text-slate-400">Training &amp; Placement Cell</p>
+          </div>
+        )}
       </div>
 
       <nav aria-label="Main navigation" className="tpo-sidebar-nav">
-        <p className="px-4 pb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Workspace</p>
+        {!collapsed && (
+          <p className="px-4 pb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Workspace</p>
+        )}
         <div className="space-y-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -102,10 +154,12 @@ export default function TpoLayout() {
                 key={item.path}
                 to={item.path}
                 onClick={() => setMobileMenuOpen(false)}
+                aria-label={collapsed ? item.label : undefined}
+                title={collapsed ? item.label : undefined}
                 className={({ isActive }) => `tpo-sidebar-link ${isActive ? "tpo-sidebar-link-active" : ""}`}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
+                {!collapsed && <span>{item.label}</span>}
               </NavLink>
             );
           })}
@@ -113,18 +167,35 @@ export default function TpoLayout() {
       </nav>
 
       <div className="tpo-sidebar-account">
-        <div className="flex items-center gap-3 px-2 py-2 min-w-0">
-          <div aria-hidden="true" className="h-10 w-10 rounded-md bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center font-semibold text-sm shrink-0">
-            {getInitials(user?.name || "TPO Administrator")}
+        <div
+          className={collapsed ? "flex items-center justify-center py-1" : "flex items-center gap-3 px-2 py-2 min-w-0"}
+          title={collapsed ? `${displayName} (${displayEmail})` : undefined}
+        >
+          <div
+            role={collapsed ? "img" : undefined}
+            aria-hidden={!collapsed}
+            aria-label={collapsed ? `${displayName} (${displayEmail})` : undefined}
+            className="h-10 w-10 rounded-md bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center font-semibold text-sm shrink-0"
+          >
+            {getInitials(displayName)}
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate" title={user?.name}>{user?.name || "TPO Administrator"}</p>
-            <p className="mt-1 text-xs text-slate-400 truncate" title={user?.email}>{user?.email || "Training & Placement"}</p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white truncate" title={user?.name}>{displayName}</p>
+              <p className="mt-1 text-xs text-slate-400 truncate" title={user?.email}>{displayEmail}</p>
+            </div>
+          )}
         </div>
-        <button type="button" onClick={handleLogout} disabled={isLoggingOut} className="tpo-sidebar-link w-full mt-3 disabled:opacity-50 disabled:cursor-not-allowed">
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={isLoggingOut}
+          aria-label={collapsed ? (isLoggingOut ? "Signing out…" : "Sign out") : undefined}
+          title={collapsed ? (isLoggingOut ? "Signing out…" : "Sign out") : undefined}
+          className={`tpo-sidebar-link w-full ${collapsed ? "" : "mt-3"} disabled:opacity-50 disabled:cursor-not-allowed`}
+        >
           <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>{isLoggingOut ? "Signing out…" : "Sign out"}</span>
+          {!collapsed && <span>{isLoggingOut ? "Signing out…" : "Sign out"}</span>}
         </button>
       </div>
     </div>
@@ -133,8 +204,11 @@ export default function TpoLayout() {
   return (
     <div className="tpo-shell min-h-screen bg-[#F8FAFC] flex text-gray-900 font-sans antialiased">
       <a href="#tpo-workspace" className="tpo-skip-link">Skip to workspace</a>
-      <aside className="tpo-sidebar hidden lg:flex">
-        {navContent}
+      <aside
+        id="tpo-desktop-sidebar"
+        className={`tpo-sidebar hidden lg:flex ${sidebarCollapsed ? "tpo-sidebar-collapsed" : ""}`}
+      >
+        {renderNavContent({ collapsed: sidebarCollapsed, showCollapseToggle: true })}
       </aside>
 
       <div className="tpo-mobile-bar lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#111827] border-b border-gray-800 flex items-center justify-between px-4 z-30">
@@ -161,7 +235,7 @@ export default function TpoLayout() {
       {mobileMenuOpen && <dialog ref={menuRef} id="tpo-mobile-drawer" aria-labelledby="tpo-navigation-title" onCancel={event => { event.preventDefault(); setMobileMenuOpen(false); }} className="tpo-mobile-navigation fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-80 max-w-[90vw] p-0 border-0 bg-[#111827] text-white">
         <div className="flex flex-col h-full min-h-0">
           <div className="flex items-center justify-between p-3 border-b border-gray-800"><h2 id="tpo-navigation-title" tabIndex={-1} className="text-sm font-semibold">Navigation</h2><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation menu" className="p-2 min-h-11"><X className="h-5 w-5" /></button></div>
-          <div className="flex-1 min-h-0">{navContent}</div>
+          <div className="flex-1 min-h-0">{renderNavContent()}</div>
         </div>
       </dialog>}
 
