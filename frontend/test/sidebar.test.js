@@ -33,7 +33,7 @@ after(async () => {
   await server?.close();
 });
 
-function renderSidebar(collapsedValue) {
+function renderSidebar(collapsedValue, user = { name: "Farooq Shaikh", email: "tpo@dkte.ac.in" }) {
   if (collapsedValue === undefined) {
     delete globalThis.window;
   } else {
@@ -46,7 +46,7 @@ function renderSidebar(collapsedValue) {
   return renderToStaticMarkup(
     createElement(
       AuthContext.Provider,
-      { value: { user: { name: "Farooq Shaikh", email: "tpo@dkte.ac.in" }, logout: async () => {} } },
+      { value: { user, logout: async () => {} } },
       createElement(MemoryRouter, { initialEntries: ["/dashboard"] }, createElement(TpoLayout)),
     ),
   );
@@ -84,4 +84,9 @@ test("collapsed sidebar renders narrow icon-only rail with logos and accessible 
   assert.doesNotMatch(html, />Recruitment drives</);
   assert.doesNotMatch(html, />Farooq Shaikh</);
   assert.doesNotMatch(html, /<span>Sign out<\/span>/);
+});
+
+test("whitespace-only user name falls back to TP initials", () => {
+  const html = renderSidebar("true", { name: "   ", email: "tpo@dkte.ac.in" });
+  assert.match(html, />TP</);
 });

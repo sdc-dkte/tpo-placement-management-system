@@ -60,6 +60,7 @@ export default function TpoLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsedPreference);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -89,23 +90,27 @@ export default function TpoLayout() {
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
+    setLogoutError("");
     try {
       if (logout) {
         await logout();
       }
       navigate("/login", { replace: true });
+    } catch (error) {
+      setLogoutError(error?.message || "Unable to sign out. Please try again.");
     } finally {
       setIsLoggingOut(false);
     }
   };
 
   const getInitials = (name = "") => {
-    if (!name) return "TP";
-    const parts = name.trim().split(" ");
+    const trimmed = name.trim();
+    if (!trimmed) return "TP";
+    const parts = trimmed.split(/\s+/);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     }
-    return name.slice(0, 2).toUpperCase();
+    return trimmed.slice(0, 2).toUpperCase();
   };
 
   const displayName = user?.name || "TPO Administrator";
@@ -197,6 +202,11 @@ export default function TpoLayout() {
           <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
           {!collapsed && <span>{isLoggingOut ? "Signing out…" : "Sign out"}</span>}
         </button>
+        {logoutError && (
+          <p role="alert" className={collapsed ? "sr-only" : "mt-2 px-2 text-xs text-rose-300"}>
+            {logoutError}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -232,12 +242,38 @@ export default function TpoLayout() {
         </button>
       </div>
 
-      {mobileMenuOpen && <dialog ref={menuRef} id="tpo-mobile-drawer" aria-labelledby="tpo-navigation-title" onCancel={event => { event.preventDefault(); setMobileMenuOpen(false); }} className="tpo-mobile-navigation fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-80 max-w-[90vw] p-0 border-0 bg-[#111827] text-white">
-        <div className="flex flex-col h-full min-h-0">
-          <div className="flex items-center justify-between p-3 border-b border-gray-800"><h2 id="tpo-navigation-title" tabIndex={-1} className="text-sm font-semibold">Navigation</h2><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation menu" className="p-2 min-h-11"><X className="h-5 w-5" /></button></div>
-          <div className="flex-1 min-h-0">{renderNavContent()}</div>
-        </div>
-      </dialog>}
+      {mobileMenuOpen && (
+        <dialog
+          ref={menuRef}
+          id="tpo-mobile-drawer"
+          aria-labelledby="tpo-navigation-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setMobileMenuOpen(false);
+            }
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            setMobileMenuOpen(false);
+          }}
+          className="tpo-mobile-navigation fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-80 max-w-[90vw] p-0 border-0 bg-[#111827] text-white"
+        >
+          <div className="flex flex-col h-full min-h-0">
+            <div className="flex items-center justify-between p-3 border-b border-gray-800">
+              <h2 id="tpo-navigation-title" tabIndex={-1} className="text-sm font-semibold">Navigation</h2>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-gray-300 transition-colors hover:bg-gray-800 hover:text-white"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">{renderNavContent()}</div>
+          </div>
+        </dialog>
+      )}
 
       <div id="tpo-workspace" tabIndex={-1} className="flex-1 flex flex-col min-w-0 lg:pt-0 pt-16 bg-[#F8FAFC]">
         <Outlet />
