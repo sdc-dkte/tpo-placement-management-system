@@ -175,11 +175,17 @@ export async function getStudentDocumentsApi(studentId) {
  */
 export async function downloadStudentDocumentApi(documentId, fileName) {
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`/api/v1/documents/${documentId}/download`, {
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
+  const API_BASE =
+    import.meta.env.VITE_API_BASE_URL || "/api/v1";
+
+  const response = await fetch(
+    `${API_BASE}/documents/${documentId}/download`,
+    {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }
+  );
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
@@ -201,24 +207,36 @@ export async function downloadStudentDocumentApi(documentId, fileName) {
  * View a student document in a new browser tab with authentication.
  * Matches backend: GET /api/v1/documents/:documentId/download
  */
+
 export async function viewStudentDocumentApi(documentId) {
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`/api/v1/documents/${documentId}/download`, {
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
+  const API_BASE =
+    import.meta.env.VITE_API_BASE_URL || "/api/v1";
+
+  const response = await fetch(
+    `${API_BASE}/documents/${documentId}/download`,
+    {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }
+  );
+
+  const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => null);
-    throw new Error(errorData?.message || `Failed to open document (${response.status})`);
+    throw new Error(
+      data?.message || `Failed to open document (${response.status})`
+    );
   }
 
-  const blob = await response.blob();
-  const contentType = response.headers.get("content-type") || "application/pdf";
-  const blobUrl = URL.createObjectURL(new Blob([blob], { type: contentType }));
-  window.open(blobUrl, "_blank");
+  if (!data?.downloadUrl) {
+    throw new Error("Document download URL was not returned.");
+  }
+
+  window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
 }
+
 
 
 
