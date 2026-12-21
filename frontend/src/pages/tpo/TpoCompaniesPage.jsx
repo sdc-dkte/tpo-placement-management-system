@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import React, {
   useCallback,
   useEffect,
@@ -94,6 +95,19 @@ export default function TpoCompaniesPage() {
   });
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("create") !== "1") return;
+    setCompanyToEdit(null);
+    setIsFormOpen(true);
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete("create");
+      return next;
+    }, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   const [companyToEdit, setCompanyToEdit] = useState(null);
 
   const [selectedCompany, setSelectedCompany] = useState(null);

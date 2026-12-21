@@ -4,7 +4,10 @@
 
 @layer base {
   :root {
-    --brand-yellow: #FECC00;
+    --brand-yellow-rgb: 246 205 3;
+    --brand-yellow: rgb(var(--brand-yellow-rgb));
+    --brand-yellow-hover: #DDB903;
+    --brand-yellow-active: #C5A402;
     --brand-dark: #111827;
   }
 
