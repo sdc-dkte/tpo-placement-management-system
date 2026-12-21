@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "test:dashboard": "node --test test/dashboard.test.js",
+    "test:sidebar": "node --test test/sidebar.test.js",
     "test:drives": "node --test test/selectionImport.test.js test/pagination.test.js test/gmailDrafts.test.js test/selectionReview.test.js test/eligibilityChecks.test.js test/placementActions.test.js test/drivesApi.test.js test/selectionPreview.test.js",
     "preview": "vite preview"
   },
