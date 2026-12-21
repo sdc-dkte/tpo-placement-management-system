@@ -66,12 +66,16 @@ export async function getDashboardOverviewApi() {
 /**
  * Upload student CSV batch file.
  */
+
 export async function uploadStudentBatchCsvApi(file) {
   const formData = new FormData();
   formData.append("file", file);
 
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch("/api/v1/import/students", {
+  const API_BASE =
+    import.meta.env.VITE_API_BASE_URL || "/api/v1";
+
+  const response = await fetch(`${API_BASE}/import/students`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -85,7 +89,9 @@ export async function uploadStudentBatchCsvApi(file) {
   }));
 
   if (!response.ok) {
-    const error = new Error(data.message || `Upload failed with status ${response.status}`);
+    const error = new Error(
+      data.message || `Upload failed with status ${response.status}`
+    );
     error.status = response.status;
     error.data = data;
     throw error;
@@ -93,6 +99,7 @@ export async function uploadStudentBatchCsvApi(file) {
 
   return data;
 }
+
 
 /**
  * Create a new student record manually (without CSV).
