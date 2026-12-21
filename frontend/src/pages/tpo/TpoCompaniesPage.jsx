@@ -99,6 +99,7 @@ export default function TpoCompaniesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get("create") !== "1") return;
+    setCompanyToEdit(null);
     setIsFormOpen(true);
     setSearchParams(previous => {
       const next = new URLSearchParams(previous);

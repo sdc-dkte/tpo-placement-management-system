@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { Plus, RefreshCw } from "lucide-react";
-import { apiClient } from "../../api/client";
-import { getDrivesApi } from "../../api/drives";
+import { getDrivesApi, getRecentEmailCampaignsApi } from "../../api/drives";
 import { getDashboardOverviewApi } from "../../api/students";
 import { ConsoleButton, ConsolePageHeader } from "../../components/console/ConsoleUI";
 import { useAuth } from "../../context/useAuth";
@@ -25,7 +24,7 @@ const loadOngoing = () => loadDrives("ONGOING");
 const loadUpcoming = () => loadDrives("UPCOMING");
 
 async function loadCampaigns() {
-  const response = await apiClient("/email-campaigns?limit=3");
+  const response = await getRecentEmailCampaignsApi(3);
   if (!Array.isArray(response.data)) throw new Error("Recent outreach is unavailable.");
   return response.data;
 }

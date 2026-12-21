@@ -54,7 +54,7 @@ export function DashboardSummary({ resource }) {
       <span className="text-xs text-gray-500 tabular-nums">{resource.updatedAt ? `Updated ${formatTime(resource.updatedAt)}` : "All academic years"}</span>
     </div>
     <ResourceNotice resource={resource} />
-    {overview ? <ConsoleMetrics items={metrics} /> : resource.loading ? <div className="console-section"><LoadingRows label="Loading placement summary" count={2} /></div> : null}
+    {overview ? <ConsoleMetrics items={metrics} divided={false} /> : resource.loading ? <div className="console-section"><LoadingRows label="Loading placement summary" count={2} /></div> : null}
   </section>;
 }
 
@@ -66,15 +66,16 @@ const workspaces = [
 ];
 
 export function DashboardWorkspaces() {
-  return <section aria-labelledby="workspace-title" className="console-section dashboard-workspaces">
+  return <section aria-labelledby="workspace-title" className="console-section dashboard-workspaces min-w-0">
     <SectionHeader id="workspace-title" title="Your workspace" description="Quick access to everyday tasks" />
     <nav aria-label="TPO workspaces" className="divide-y divide-gray-100">
       {workspaces.map(({ title, description, to, action, actionTo, icon: Icon }) => <div key={to} className="dashboard-workspace-row">
         <Link to={to} className="group flex min-h-11 flex-1 items-center gap-3 rounded min-w-0">
           <span className="dashboard-workspace-icon">{createElement(Icon, { "aria-hidden": true, className: "h-4 w-4" })}</span>
           <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-gray-900 group-hover:underline">{title}</span><span className="mt-1 block text-xs leading-5 text-gray-500">{description}</span></span>
+          {actionTo === to && <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-400 group-hover:text-gray-900" />}
         </Link>
-        {actionTo !== to ? <Link to={actionTo} aria-label={action} title={action} className="dashboard-workspace-shortcut">{actionTo.includes("reports") ? <FileText aria-hidden="true" size={16} /> : <Plus aria-hidden="true" size={16} />}</Link> : <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-400" />}
+        {actionTo !== to && <Link to={actionTo} aria-label={action} title={action} className="dashboard-workspace-shortcut">{actionTo.includes("reports") ? <FileText aria-hidden="true" size={16} /> : <Plus aria-hidden="true" size={16} />}</Link>}
       </div>)}
     </nav>
   </section>;
@@ -113,7 +114,7 @@ export function RecruitmentSchedule({ ongoing, upcoming }) {
           </Link>
         </li>)}
       </ul>
-      <p className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 tabular-nums sm:px-5">Showing {drives.length}{total != null && ` of ${formatNumber(total)}`} {activeTab.toLowerCase()} drives{resource.updatedAt && ` · Updated ${formatTime(resource.updatedAt)}`}</p>
+      <p className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 tabular-nums sm:px-5">Showing {drives.length}{total != null && ` of ${formatNumber(total)}`} {activeTab.toLowerCase()} {(total ?? drives.length) === 1 ? "drive" : "drives"}{resource.updatedAt && ` · Updated ${formatTime(resource.updatedAt)}`}</p>
     </> : drives && <div className="dashboard-schedule-empty">
       <span aria-hidden="true" className="dashboard-calendar-icon"><CalendarDays size={28} strokeWidth={1.5} /></span>
       <ConsoleEmptyState title={`No ${activeTab.toLowerCase()} drives`} message={activeTab === "ONGOING" ? "Your next recruitment cycle starts here. Check upcoming drives or schedule a new opportunity." : "Bring your next recruiting partner on campus. Create a drive to get started."} actions={<Link to="/drives?create=1" className="console-button console-button-secondary"><Plus aria-hidden="true" size={15} />Create a drive</Link>} />
@@ -125,7 +126,7 @@ export function DepartmentPerformance({ resource }) {
   const departments = [...(resource.data?.departmentSummaries || [])].sort((a, b) => b.placementPercentage - a.placementPercentage);
   return <section aria-labelledby="department-performance-title" className="console-section min-w-0">
     <SectionHeader id="department-performance-title" title="Department performance" description="Placed students as a share of each department’s registered students." to="/analytics" action="Explore analytics" />
-    {!resource.data ? resource.loading ? <LoadingRows label="Loading department performance" /> : <p className="p-5 text-sm text-gray-500">Department data is unavailable. Retry the placement summary above.</p> : !departments.length ? <ConsoleEmptyState title="No department data yet" message="Department progress will appear when students are registered." /> : <>
+    {!resource.data ? resource.loading ? <LoadingRows label="Loading department performance" /> : <div className="space-y-3 p-5"><p className="text-sm text-gray-500">Department data is unavailable.</p><ConsoleButton onClick={resource.refresh} disabled={resource.loading}>Try again</ConsoleButton></div> : !departments.length ? <ConsoleEmptyState title="No department data yet" message="Department progress will appear when students are registered." /> : <>
       {resource.error && <p role="status" className="px-5 pt-4 text-xs text-amber-800">Showing the last loaded department data.</p>}
       <dl className="dashboard-departments">
           {departments.map(department => {
@@ -145,9 +146,9 @@ export function DepartmentPerformance({ resource }) {
 export function PlacementProgress({ resource }) {
   const overview = resource.data;
   const progress = Math.max(0, Math.min(100, Number(overview?.placementPercentage) || 0));
-  return <section aria-labelledby="placement-progress-title" className="dashboard-progress">
+  return <section aria-labelledby="placement-progress-title" className="dashboard-progress min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="placement-progress-title" className="text-xs font-semibold uppercase tracking-widest text-slate-300">Placement progress</h2><span className="dashboard-scope">All academic years</span></div>
-    {!overview ? resource.loading ? <LoadingRows label="Loading placement progress" /> : <p className="py-5 text-sm">Placement progress is unavailable. Retry the placement summary above.</p> : overview.totalStudents === 0 ? <ConsoleEmptyState title="No registered students yet" message="Add students in the directory to start tracking placements." actions={<Link to="/students" className="console-button console-button-secondary">Open student directory</Link>} /> : <div>
+    {!overview ? resource.loading ? <LoadingRows label="Loading placement progress" /> : <div className="space-y-3 py-5"><p className="text-sm">Placement progress is unavailable.</p><ConsoleButton onClick={resource.refresh} disabled={resource.loading}>Try again</ConsoleButton></div> : overview.totalStudents === 0 ? <ConsoleEmptyState title="No registered students yet" message="Add students in the directory to start tracking placements." actions={<Link to="/students" className="console-button console-button-secondary">Open student directory</Link>} /> : <div>
       {resource.error && <p role="status" className="mt-4 text-xs text-amber-200">Showing the last loaded placement data.</p>}
       <div className="dashboard-progress-value"><p className="tabular-nums">{formatPercent(overview.placementPercentage)}</p><span>of registered students placed</span></div>
       <div className="dashboard-progress-track" aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
@@ -166,7 +167,7 @@ const campaignStatusStyles = {
 };
 
 export function RecentCampaigns({ resource }) {
-  return <section aria-labelledby="recent-outreach-title" className="console-section">
+  return <section aria-labelledby="recent-outreach-title" className="console-section min-w-0">
     <SectionHeader id="recent-outreach-title" title="Recent outreach" description="The three most recently created email campaigns." />
     {resource.error && <div className="px-4 pt-3 sm:px-5"><ResourceNotice resource={resource} /></div>}
     {!resource.data ? resource.loading && <LoadingRows label="Loading recent outreach" /> : !resource.data.length ? <ConsoleEmptyState title="No email campaigns yet" message="Campaigns created from recruitment drives will appear here." /> : <ul className="divide-y divide-gray-200">

@@ -23,9 +23,9 @@ export function ConsolePageHeader({ title, description, breadcrumbs = [], action
   </header>;
 }
 
-export function ConsoleMetrics({ items, footer }) {
+export function ConsoleMetrics({ items, footer, divided = true }) {
   return <section aria-label="Summary" className="console-metrics">
-    <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-200">
+    <dl className={`grid grid-cols-1 sm:grid-cols-3${divided ? " divide-y sm:divide-y-0 sm:divide-x divide-gray-200" : ""}`}>
       {items.map(item => <div key={item.label} className="min-w-0 px-5 py-4">
         <dt className="text-xs font-medium text-gray-500">{item.label}</dt>
         <dd className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${item.tone === "success" ? "text-emerald-700" : "text-gray-900"}`}>{item.value}</dd>

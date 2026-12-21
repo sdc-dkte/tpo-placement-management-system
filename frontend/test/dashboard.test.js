@@ -44,7 +44,15 @@ test("loading and failed requests do not appear as empty data or zero metrics", 
   assert.match(schedule, /Service unavailable/);
   assert.doesNotMatch(schedule, /No ongoing drives/);
   assert.doesNotMatch(render("RecentCampaigns", { resource: failed }), /No email campaigns/);
-  assert.doesNotMatch(render("DepartmentPerformance", { resource: failed }), /No department data yet/);
+  const departments = render("DepartmentPerformance", { resource: failed });
+  assert.doesNotMatch(departments, /No department data yet/);
+  assert.match(departments, /Department data is unavailable\./);
+  assert.doesNotMatch(departments, /above/i);
+  assert.match(departments, /Try again/);
+  const progress = render("PlacementProgress", { resource: failed });
+  assert.match(progress, /Placement progress is unavailable\./);
+  assert.doesNotMatch(progress, /above/i);
+  assert.match(progress, /Try again/);
 });
 
 test("real empty responses have recovery links and no invented placement rate or CTC", () => {
@@ -52,6 +60,7 @@ test("real empty responses have recovery links and no invented placement rate or
   const summary = render("DashboardSummary", { resource: empty });
   assert.match(summary, /Registered students/);
   assert.doesNotMatch(summary, /₹0\.00/);
+  assert.doesNotMatch(summary, /divide-x|divide-y/);
   const progress = render("PlacementProgress", { resource: empty });
   assert.match(progress, /No registered students yet/);
   assert.match(progress, /href="\/students"/);
@@ -76,6 +85,9 @@ test("drive previews use server totals and link directly to the correct drive", 
   assert.match(html, /Schedule TBD/);
   assert.match(html, /₹8\.00 LPA/);
   assert.match(html, />13</);
+  const single = resource({ data: [{ id: 28, companyName: "Single Corp", title: "SDE", status: "ONGOING", driveDate: null, packageLPA: 10 }], pagination: { total: 1 } });
+  const singleHtml = render("RecruitmentSchedule", { ongoing: single, upcoming: resource({ data: [], pagination: { total: 0 } }) });
+  assert.match(singleHtml, /Showing 1 of 1 ongoing drive</);
 });
 
 test("departments rank by placement rate and departments without students show no rate", () => {
@@ -96,11 +108,13 @@ test("workspace actions use supported creation and report routes", () => {
   for (const path of ["/drives", "/students", "/companies", "/analytics", "/drives?create=1", "/companies?create=1", "/analytics?tab=reports"]) {
     assert.ok(html.includes(`href="${path}"`), path);
   }
+  assert.match(html, /href="\/students"[^>]*>.*?<svg[^>]*lucide-chevron-right/s);
 });
 
 test("outreach shows partial failures and opens its associated drive", () => {
-  const html = render("RecentCampaigns", { resource: resource([{ id: 6, driveId: 27, subject: "Assessment invitation", status: "COMPLETED_WITH_FAILURES", recipientCount: 60, sentCount: 58, failedCount: 2 }]) });
+  const html = render("RecentCampaigns", { resource: resource([{ id: 6, driveId: 27, subject: "Assessment invitation", status: "COMPLETED_WITH_FAILURES", recipientCount: 60, sentCount: 58, failedCount: 2, createdAt: "2026-12-20T10:00:00Z" }]) });
   assert.match(html, /COMPLETED WITH FAILURES/);
   assert.match(html, /2 failed/);
+  assert.match(html, /20 Dec 2026/);
   assert.match(html, /href="\/drives\/27"/);
 });
