@@ -1,3 +1,4 @@
+
 import { useSearchParams } from "react-router-dom";
 import React, {
   useCallback,
@@ -11,15 +12,17 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-
-import { getCompaniesApi, createCompanyApi, updateCompanyApi } from "../../api/companies";
+import {
+  getCompaniesApi,
+  createCompanyApi,
+  updateCompanyApi,
+} from "../../api/companies";
 
 import CompanyCard from "./companies/CompanyCard";
 import CompanyFilters from "./companies/CompanyFilters";
 import CompanyPagination from "./companies/CompanyPagination";
 import CompanyFormModal from "./companies/CompanyFormModal";
 import CompanyDetailDrawer from "./companies/CompanyDetailDrawer";
-
 
 const PAGE_SIZE = 20;
 
@@ -95,25 +98,27 @@ export default function TpoCompaniesPage() {
   });
 
   const [isFormOpen, setIsFormOpen] = useState(false);
-
-  const [searchParams, setSearchParams] = useSearchParams();
-  useEffect(() => {
-    if (searchParams.get("create") !== "1") return;
-    setCompanyToEdit(null);
-    setIsFormOpen(true);
-    setSearchParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.delete("create");
-      return next;
-    }, { replace: true });
-  }, [searchParams, setSearchParams]);
-
   const [companyToEdit, setCompanyToEdit] = useState(null);
 
   const [selectedCompany, setSelectedCompany] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   const [successMessage, setSuccessMessage] = useState("");
+
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (searchParams.get("create") !== "1") return;
+
+    setCompanyToEdit(null);
+    setIsFormOpen(true);
+
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("create");
+      return next;
+    }, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Debounce search so we do not send a request on every keystroke.
   useEffect(() => {
@@ -151,10 +156,9 @@ export default function TpoCompaniesPage() {
         : [];
 
       const serverPagination = response?.pagination || {};
-
-      // Handle a page that no longer exists after filtering/deletion.
       const totalPages = serverPagination.totalPages || 0;
 
+      // Handle a page that no longer exists after filtering/deletion.
       if (totalPages > 0 && currentPage > totalPages) {
         setCurrentPage(totalPages);
         return;
@@ -238,8 +242,7 @@ export default function TpoCompaniesPage() {
         return;
       }
 
-      // Throwing lets the modal display the validation/conflict error
-      // without closing or clearing the user's form.
+      // Let the modal display validation/conflict errors.
       throw err;
     }
   };
@@ -364,6 +367,7 @@ export default function TpoCompaniesPage() {
                   key={company.id}
                   company={company}
                   onView={() => openCompanyDrawer(company)}
+                  onEdit={openEditModal}
                 />
               ))}
             </div>
@@ -377,7 +381,6 @@ export default function TpoCompaniesPage() {
             />
           </>
         ) : !error ? (
-          /* Empty state */
           <div className="rounded-md border border-dashed border-[#CBD5E1] bg-white px-5 py-14 text-center">
             <Building2
               size={32}
@@ -423,7 +426,7 @@ export default function TpoCompaniesPage() {
       <CompanyFormModal
         isOpen={isFormOpen}
         onClose={closeFormModal}
-        company={companyToEdit}
+        initialData={companyToEdit}
         onSubmit={handleCompanySubmit}
       />
 
