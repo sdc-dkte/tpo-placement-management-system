@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   Mail,
@@ -13,6 +13,7 @@ import {
   FileText,
   Download,
   ExternalLink,
+  AlertCircle,
 } from "lucide-react";
 import {
   getStudentByIdApi,
@@ -21,6 +22,8 @@ import {
   viewStudentDocumentApi,
 } from "../../../api/students";
 
+import { useDialogModal } from "../../../hooks/useDialogModal";
+
 export default function CandidateDossierDrawer({
   student,
   isOpen,
@@ -28,15 +31,19 @@ export default function CandidateDossierDrawer({
   onEditStudent,
   onDeleteStudent,
 }) {
+  const dialogRef = useRef(null);
   const [dossierData, setDossierData] = useState(student);
+  useDialogModal(dialogRef, isOpen && Boolean(dossierData));
   const [isLoadingApi, setIsLoadingApi] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [isLoadingDocs, setIsLoadingDocs] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState(null);
+  const [docError, setDocError] = useState("");
 
   // Sync internal state with incoming student prop
   useEffect(() => {
     setDossierData(student);
+    setDocError("");
   }, [student]);
 
   // Fetch live detailed student profile if backend ID is valid
@@ -96,6 +103,11 @@ export default function CandidateDossierDrawer({
               rawPlacementStatus: rawStatus,
               organization: companyName || prev.organization,
               packageLPA: packageLPA ?? prev.packageLPA,
+              drivesParticipated:
+                apiStudent.driveParticipations ||
+                apiStudent.drivesParticipated ||
+                prev.drivesParticipated ||
+                [],
             }));
           }
         })
@@ -144,15 +156,6 @@ export default function CandidateDossierDrawer({
     };
   }, [isOpen, student?.id]);
 
-  // Listen for ESC key
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && isOpen) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen || !dossierData) return null;
 
   const handleCopyEmail = () => {
@@ -165,10 +168,11 @@ export default function CandidateDossierDrawer({
 
   const handleDownloadDoc = async (doc) => {
     try {
+      setDocError("");
       setDownloadingDocId(doc.id);
       await downloadStudentDocumentApi(doc.id, doc.fileName);
     } catch (err) {
-      alert(`Could not download document: ${err.message}`);
+      setDocError(`Could not download document: ${err.message}`);
     } finally {
       setDownloadingDocId(null);
     }
@@ -176,26 +180,19 @@ export default function CandidateDossierDrawer({
 
   const handleViewDoc = async (doc) => {
     try {
+      setDocError("");
       setDownloadingDocId(doc.id);
       await viewStudentDocumentApi(doc.id);
     } catch (err) {
-      alert(`Could not open document: ${err.message}`);
+      setDocError(`Could not open document: ${err.message}`);
     } finally {
       setDownloadingDocId(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden select-none">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
-
-      {/* Drawer Panel */}
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-        <aside aria-label="Candidate Dossier" className="w-screen max-w-md bg-white border-l border-[#E5E7EB] shadow-2xl flex flex-col">
+    <dialog ref={dialogRef} aria-labelledby="candidate-dossier-title" onCancel={event => { event.preventDefault(); onClose(); }} className="console-dialog console-drawer console-form fixed inset-y-0 left-auto right-0 m-0 p-0 h-dvh max-h-none w-full max-w-md border bg-white">
+        <div className="flex flex-col h-full min-h-0">
           {/* Header */}
           <div className="p-5 border-b border-[#E5E7EB] flex items-center justify-between bg-slate-50/50">
             <div className="flex items-center gap-3">
@@ -204,7 +201,7 @@ export default function CandidateDossierDrawer({
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-gray-900">{studentDisplay.name}</h2>
+                  <h2 id="candidate-dossier-title" tabIndex={-1} className="text-sm font-bold text-gray-900">{studentDisplay.name}</h2>
                   <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200">
                     {studentDisplay.prn}
                   </span>
@@ -273,7 +270,9 @@ export default function CandidateDossierDrawer({
                 <div className="p-2.5 rounded bg-slate-50 border border-slate-200/80">
                   <div className="text-[11px] text-gray-500">Cumulative CGPA</div>
                   <div className="text-xl font-bold text-gray-900 tabular-nums mt-0.5">
-                    {studentDisplay.cgpa !== null ? Number(studentDisplay.cgpa).toFixed(2) : "—"}
+                    {studentDisplay.cgpa !== null && studentDisplay.cgpa !== undefined
+                      ? Number(studentDisplay.cgpa).toFixed(2)
+                      : "—"}
                   </div>
                   <div className="text-[10px] text-gray-400 mt-0.5">Scale: 10.0</div>
                 </div>
@@ -291,7 +290,10 @@ export default function CandidateDossierDrawer({
                 <div className="p-2.5 rounded bg-slate-50 border border-slate-200/80">
                   <div className="text-[11px] text-gray-500">10th Standard (SSC)</div>
                   <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
-                    {studentDisplay.tenthPercentage ? `${studentDisplay.tenthPercentage}%` : "—"}
+                    {studentDisplay.tenthPercentage !== null &&
+                    studentDisplay.tenthPercentage !== undefined
+                      ? `${studentDisplay.tenthPercentage}%`
+                      : "—"}
                   </div>
                 </div>
 
@@ -301,8 +303,12 @@ export default function CandidateDossierDrawer({
                   </div>
                   <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
                     {studentDisplay.academicPathway === "DIPLOMA"
-                      ? `${studentDisplay.diplomaPercentage}%`
-                      : studentDisplay.twelfthPercentage
+                      ? studentDisplay.diplomaPercentage !== null &&
+                        studentDisplay.diplomaPercentage !== undefined
+                        ? `${studentDisplay.diplomaPercentage}%`
+                        : "—"
+                      : studentDisplay.twelfthPercentage !== null &&
+                        studentDisplay.twelfthPercentage !== undefined
                       ? `${studentDisplay.twelfthPercentage}%`
                       : "—"}
                   </div>
@@ -421,6 +427,24 @@ export default function CandidateDossierDrawer({
               </div>
 
               <div className="space-y-2">
+                {docError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>{docError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDocError("")}
+                      className="text-[11px] font-semibold text-rose-700 hover:text-rose-900 shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
                 {isLoadingDocs ? (
                   <div className="p-4 text-center text-xs text-gray-500 flex items-center justify-center gap-2 bg-slate-50 rounded border border-slate-200">
                     <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin" />
@@ -441,7 +465,7 @@ export default function CandidateDossierDrawer({
                     return (
                       <div
                         key={doc.id}
-                        className="p-3 rounded bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs"
+                        className="p-3 rounded bg-slate-50 border border-slate-200 flex items-center justify-between flex-wrap gap-3 text-xs"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-8 h-8 rounded bg-blue-100 text-blue-700 flex items-center justify-center flex-shrink-0">
@@ -500,10 +524,48 @@ export default function CandidateDossierDrawer({
                 )}
               </div>
             </div>
+
+            {Array.isArray(studentDisplay.drivesParticipated) &&
+              studentDisplay.drivesParticipated.length > 0 && (
+                <div className="border border-[#E5E7EB] rounded p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-xs font-bold text-gray-900 uppercase tracking-wider">
+                      <Briefcase className="w-4 h-4 text-gray-600" />
+                      <span>Drive Participation</span>
+                    </div>
+                    <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold">
+                      {studentDisplay.drivesParticipated.length}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {studentDisplay.drivesParticipated.map((entry, idx) => (
+                      <div
+                        key={entry.id || idx}
+                        className="p-2.5 rounded bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-gray-900 truncate">
+                            {entry.drive?.company?.name || entry.companyName || `Drive #${entry.driveId || idx + 1}`}
+                          </div>
+                          {(entry.drive?.title || entry.roleTitle) && (
+                            <div className="text-[11px] text-gray-500 truncate">
+                              {entry.drive?.title || entry.roleTitle}
+                            </div>
+                          )}
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 shrink-0">
+                          {entry.processStatus || entry.status || "Participating"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
           </div>
 
           {/* Footer */}
-          <div className="p-4 border-t border-[#E5E7EB] bg-slate-50 flex items-center justify-between gap-2">
+          <div className="p-4 border-t border-[#E5E7EB] bg-slate-50 flex items-center justify-between flex-wrap gap-2">
             <div>
               {onDeleteStudent && (
                 <button
@@ -542,8 +604,7 @@ export default function CandidateDossierDrawer({
               </button>
             </div>
           </div>
-        </aside>
-      </div>
-    </div>
+        </div>
+    </dialog>
   );
 }

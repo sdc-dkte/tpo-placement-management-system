@@ -24,17 +24,36 @@ import {
   ArrowRight,
   MapPin,
   Award,
+  FileText,
+  Download,
+  ExternalLink,
+  Trash2,
+  UploadCloud,
+  KeyRound,
+  X,
 } from 'lucide-react';
 
 import { useAuth } from '../../context/useAuth';
+import { useDialogModal } from '../../hooks/useDialogModal';
 
 import {
   getMyStudentProfileApi,
   getMyPlacementDrivesApi,
-  uploadMyResumeApi,
+  getMyDocumentsApi,
+  uploadMyDocumentApi,
+  downloadStudentDocumentApi,
+  viewStudentDocumentApi,
+  deleteMyDocumentApi,
+  changeMyPasswordApi,
 } from '../../api/students';
 
-const MAX_RESUME_SIZE = 5 * 1024 * 1024;
+const MAX_DOCUMENT_SIZE = 5 * 1024 * 1024;
+const DOCUMENT_TYPES = [
+  { value: 'RESUME', label: 'Resume (PDF)' },
+  { value: 'TRANSCRIPT', label: 'Transcript / Marksheet' },
+  { value: 'CERTIFICATE', label: 'Certificate' },
+  { value: 'OTHER', label: 'Other Document' },
+];
 
 function formatValue(value, suffix = '') {
   if (value === null || value === undefined || value === '') {
@@ -208,23 +227,56 @@ function DriveCard({ drive }) {
   );
 }
 
-function ResumeUploadCard() {
+function StudentDocumentsCard() {
   const fileInputRef = useRef(null);
   const uploadInProgressRef = useRef(false);
   const isMountedRef = useRef(false);
 
+  const [documents, setDocuments] = useState([]);
+  const [loadingDocs, setLoadingDocs] = useState(true);
+  const [documentType, setDocumentType] = useState('RESUME');
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [busyDocId, setBusyDocId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const loadDocuments = useCallback(async () => {
+    setLoadingDocs(true);
+    try {
+      const response = await getMyDocumentsApi();
+      if (!isMountedRef.current) return;
+      setDocuments(Array.isArray(response?.documents) ? response.documents : []);
+    } catch (err) {
+      if (isMountedRef.current) {
+        setError(err?.message || 'Unable to load your uploaded documents.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoadingDocs(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     isMountedRef.current = true;
+    loadDocuments();
 
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
+  }, [loadDocuments]);
+
+  const handleTypeChange = (event) => {
+    setDocumentType(event.target.value);
+    setFile(null);
+    setError('');
+    setMessage('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
   const handleFileChange = (event) => {
     const selectedFile = event.target.files?.[0];
@@ -235,12 +287,23 @@ function ResumeUploadCard() {
 
     if (!selectedFile) return;
 
-    const isPdf =
-      selectedFile.type === 'application/pdf' ||
-      selectedFile.name.toLowerCase().endsWith('.pdf');
+    const lowerName = selectedFile.name.toLowerCase();
+    const isPdf = selectedFile.type === 'application/pdf' || lowerName.endsWith('.pdf');
+    const isImage =
+      selectedFile.type === 'image/jpeg' ||
+      selectedFile.type === 'image/png' ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.png');
 
-    if (!isPdf) {
-      setError('Only PDF files are allowed.');
+    if (documentType === 'RESUME' && !isPdf) {
+      setError('Only PDF files are allowed for resumes.');
+      event.target.value = '';
+      return;
+    }
+
+    if (documentType !== 'RESUME' && !isPdf && !isImage) {
+      setError('Only PDF, JPG, JPEG, and PNG files are allowed.');
       event.target.value = '';
       return;
     }
@@ -251,8 +314,8 @@ function ResumeUploadCard() {
       return;
     }
 
-    if (selectedFile.size > MAX_RESUME_SIZE) {
-      setError('Resume must not exceed 5 MB.');
+    if (selectedFile.size > MAX_DOCUMENT_SIZE) {
+      setError('Document must not exceed 5 MB.');
       event.target.value = '';
       return;
     }
@@ -270,79 +333,172 @@ function ResumeUploadCard() {
       setError('');
       setMessage('');
 
-      const response = await uploadMyResumeApi(file);
+      const response = await uploadMyDocumentApi(file, documentType);
 
       if (response?.success !== true) {
-        throw new Error(
-          response?.message || 'Resume upload failed.'
-        );
+        throw new Error(response?.message || 'Document upload failed.');
       }
 
       if (!isMountedRef.current) return;
 
-      setMessage(
-        response.message || 'Resume uploaded successfully.'
-      );
-
+      setMessage(response.message || 'Document uploaded successfully.');
       setFile(null);
-
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+      await loadDocuments();
     } catch (err) {
       if (isMountedRef.current) {
-        setError(err?.message || 'Unable to upload resume.');
+        setError(err?.message || 'Unable to upload document.');
       }
     } finally {
       uploadInProgressRef.current = false;
-
       if (isMountedRef.current) {
         setUploading(false);
       }
     }
   };
 
-  return (
-    <section className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-sm">
-      <div className="flex items-center gap-2 mb-2">
-        <BookOpen className="w-5 h-5 text-gray-500" />
-        <h2 className="font-bold text-gray-900">My Resume</h2>
-      </div>
+  const handleViewDoc = async (doc) => {
+    setError('');
+    setBusyDocId(doc.id);
+    try {
+      await viewStudentDocumentApi(doc.id);
+    } catch (err) {
+      if (isMountedRef.current) {
+        setError(err?.message || 'Unable to open document.');
+      }
+    } finally {
+      if (isMountedRef.current) setBusyDocId(null);
+    }
+  };
 
-      <p className="text-sm text-gray-500 mb-5">
-        Upload your latest resume for campus recruitment opportunities.
-      </p>
+  const handleDownloadDoc = async (doc) => {
+    setError('');
+    setBusyDocId(doc.id);
+    try {
+      await downloadStudentDocumentApi(doc.id, doc.fileName);
+    } catch (err) {
+      if (isMountedRef.current) {
+        setError(err?.message || 'Unable to download document.');
+      }
+    } finally {
+      if (isMountedRef.current) setBusyDocId(null);
+    }
+  };
+
+  const handleDeleteDoc = async (docId) => {
+    setError('');
+    setMessage('');
+    setBusyDocId(docId);
+    try {
+      const response = await deleteMyDocumentApi(docId);
+      if (response?.success === false) {
+        throw new Error(response?.message || 'Unable to delete document.');
+      }
+      if (!isMountedRef.current) return;
+      setConfirmDeleteId(null);
+      setMessage('Document deleted successfully.');
+      await loadDocuments();
+    } catch (err) {
+      if (isMountedRef.current) {
+        setError(err?.message || 'Unable to delete document.');
+      }
+    } finally {
+      if (isMountedRef.current) setBusyDocId(null);
+    }
+  };
+
+  return (
+    <section className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-sm space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-gray-500" />
+            <h2 className="font-bold text-gray-900">My Documents</h2>
+            {documents.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
+                {documents.length}
+              </span>
+            )}
+          </div>
+          <p className="text-sm text-gray-500 mt-1">
+            Upload and manage your resume, transcripts, and certificates for campus placement drives.
+          </p>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700">
+          <span>Document Type</span>
+          <select
+            aria-label="Document Type"
+            value={documentType}
+            onChange={handleTypeChange}
+            disabled={uploading}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-gray-900"
+          >
+            {DOCUMENT_TYPES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
         <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center mx-auto mb-3">
-          <BookOpen className="w-6 h-6 text-gray-500" />
+          <UploadCloud className="w-6 h-6 text-gray-500" />
         </div>
 
         <p className="text-sm font-semibold text-gray-800">
-          Select your resume
+          Select your {DOCUMENT_TYPES.find((d) => d.value === documentType)?.label || 'document'}
         </p>
 
         <p className="text-xs text-gray-400 mt-1">
-          PDF format only · Maximum file size 5 MB
+          {documentType === 'RESUME'
+            ? 'PDF format only · Maximum file size 5 MB'
+            : 'PDF, JPG, JPEG, or PNG · Maximum file size 5 MB'}
         </p>
 
         <input
           ref={fileInputRef}
-          id="student-resume-input"
+          id="student-document-input"
           type="file"
-          accept=".pdf,application/pdf"
+          accept={
+            documentType === 'RESUME'
+              ? '.pdf,application/pdf'
+              : '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'
+          }
           onChange={handleFileChange}
           disabled={uploading}
-          aria-label="Choose your resume PDF"
+          aria-label="Choose document file"
           className="sr-only peer"
         />
 
-        <label
-          htmlFor="student-resume-input"
-          className="inline-flex items-center justify-center mt-4 px-4 py-2 rounded-lg bg-[#FECC00] text-[#111827] text-sm font-semibold cursor-pointer hover:bg-yellow-400 peer-focus-visible:ring-2 peer-focus-visible:ring-gray-900 peer-focus-visible:ring-offset-2"
-        >
-          Choose File
-        </label>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <label
+            htmlFor="student-document-input"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#FECC00] text-[#111827] text-sm font-semibold cursor-pointer hover:bg-yellow-400 peer-focus-visible:ring-2 peer-focus-visible:ring-gray-900 peer-focus-visible:ring-offset-2"
+          >
+            Choose File
+          </label>
+
+          <button
+            type="button"
+            onClick={handleUpload}
+            disabled={!file || uploading}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {uploading ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                Uploading...
+              </>
+            ) : (
+              'Upload Document'
+            )}
+          </button>
+        </div>
 
         {file && (
           <div className="mt-4 text-sm text-gray-700">
@@ -355,37 +511,283 @@ function ResumeUploadCard() {
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-rose-600 flex items-center gap-2">
+        <p role="alert" className="text-sm text-rose-600 flex items-center gap-2 bg-rose-50 border border-rose-200 rounded-lg px-3.5 py-2.5">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          {error}
+          <span>{error}</span>
         </p>
       )}
 
       {message && (
-        <p role="status" aria-live="polite" className="mt-3 text-sm text-emerald-700 flex items-center gap-2">
+        <p role="status" aria-live="polite" className="text-sm text-emerald-700 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          {message}
+          <span>{message}</span>
         </p>
       )}
 
-      <div className="flex justify-end mt-4">
-        <button
-          type="button"
-          onClick={handleUpload}
-          disabled={!file || uploading}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {uploading ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              Uploading...
-            </>
-          ) : (
-            'Upload Resume'
-          )}
-        </button>
+      <div>
+        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3">
+          Uploaded Documents
+        </h3>
+
+        {loadingDocs ? (
+          <div className="flex items-center gap-2 text-xs text-gray-500 p-4 rounded-lg bg-gray-50 border border-gray-200">
+            <RefreshCw className="w-4 h-4 animate-spin text-gray-400" />
+            <span>Loading uploaded documents...</span>
+          </div>
+        ) : documents.length > 0 ? (
+          <div className="space-y-2.5">
+            {documents.map((doc) => {
+              const isBusy = busyDocId !== null;
+              return (
+                <div
+                  key={doc.id}
+                  className="p-3.5 rounded-lg border border-gray-200 bg-gray-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-600 shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate" title={doc.fileName}>
+                        {doc.fileName}
+                      </p>
+                      <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+                        <span className="px-2 py-0.5 rounded bg-white border border-gray-200 font-semibold text-[11px] text-gray-700">
+                          {doc.documentType}
+                        </span>
+                        {doc.uploadedAt && (
+                          <span className="tabular-nums">{formatDate(doc.uploadedAt)}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleViewDoc(doc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-700 disabled:opacity-50"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>View</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDownloadDoc(doc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download</span>
+                    </button>
+                    {confirmDeleteId === doc.id ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDeleteDoc(doc.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setConfirmDeleteId(doc.id)}
+                        aria-label={`Delete ${doc.fileName}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50/50 p-4 text-center text-xs text-gray-500">
+            No documents uploaded yet.
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+function ChangePasswordModal({ isOpen, onClose }) {
+  const dialogRef = useRef(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useDialogModal(dialogRef, isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setError('');
+      setSuccess('');
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setError('All password fields are required.');
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters long.');
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setError('New password must differ from your current password.');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await changeMyPasswordApi({ currentPassword, newPassword });
+      setSuccess(response?.message || 'Password changed successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setError(err?.message || 'Unable to update password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="change-password-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!submitting) onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !submitting) onClose();
+      }}
+      className="console-dialog console-form m-auto p-0 w-full max-w-md rounded-xl border border-gray-200 bg-white shadow-xl overflow-hidden"
+    >
+      <div>
+        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-gray-700" />
+            <h2 id="change-password-title" tabIndex={-1} className="text-base font-bold text-gray-900">
+              Change Password
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="Close change password dialog"
+            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4">
+          {error && (
+            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              {success}
+            </div>
+          )}
+
+          <label className="block text-xs font-semibold text-gray-700">
+            <span>Current Password</span>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+              className="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
+            />
+          </label>
+
+          <label className="block text-xs font-semibold text-gray-700">
+            <span>New Password</span>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="Minimum 8 characters"
+              className="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
+            />
+          </label>
+
+          <label className="block text-xs font-semibold text-gray-700">
+            <span>Confirm New Password</span>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              className="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-[#FECC00] px-4 py-2 text-xs font-bold text-[#111827] hover:bg-yellow-400 disabled:opacity-50"
+            >
+              {submitting ? 'Updating...' : 'Update Password'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </dialog>
   );
 }
 
@@ -399,6 +801,7 @@ export default function StudentDossierPage() {
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
   const [drivesError, setDrivesError] = useState('');
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -458,7 +861,12 @@ export default function StudentDossierPage() {
   }, [loadDashboard]);
 
   const studentName = profile?.name || user?.name || 'Student';
-  const isPlaced = profile?.placementStatus === 'SELECTED';
+  const placementStatus = profile?.placementStatus || 'NOT_SELECTED';
+  const isOfferAccepted = placementStatus === 'OFFER_ACCEPTED';
+  const isSelected = placementStatus === 'SELECTED';
+  const isOfferDeclined = placementStatus === 'OFFER_DECLINED';
+  const isPlaced = isOfferAccepted || isSelected;
+  const isAccountActive = (profile?.isActive ?? user?.isActive) !== false;
 
   const departmentName = profile?.department?.name || '—';
   const departmentCode = profile?.department?.code;
@@ -574,14 +982,27 @@ export default function StudentDossierPage() {
 
           <div className="flex flex-wrap items-center gap-3 mt-6">
             <span className="inline-flex items-center gap-2 bg-white/10 border border-white/10 rounded-full px-3 py-1.5 text-xs font-medium">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              Verified Student
+              {isAccountActive ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-400" />
+              )}
+              {isAccountActive ? 'Active Student' : 'Inactive Account'}
             </span>
 
             <span className="inline-flex items-center gap-2 bg-white/10 border border-white/10 rounded-full px-3 py-1.5 text-xs font-medium">
               <GraduationCap className="w-4 h-4 text-gray-300" />
               Batch {profile?.graduationYear || '—'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setIsPasswordModalOpen(true)}
+              className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 border border-white/15 rounded-full px-3 py-1.5 text-xs font-semibold text-white transition"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#FECC00]" />
+              Change Password
+            </button>
           </div>
         </div>
       </section>
@@ -595,9 +1016,13 @@ export default function StudentDossierPage() {
               <h2 className="font-bold text-gray-900">My Profile</h2>
             </div>
 
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Verified
+            <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${isAccountActive ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'}`}>
+              {isAccountActive ? (
+                <ShieldCheck className="w-3.5 h-3.5" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" />
+              )}
+              {isAccountActive ? 'Active Student' : 'Inactive Account'}
             </span>
           </div>
 
@@ -668,14 +1093,31 @@ export default function StudentDossierPage() {
               </div>
 
               <p className="text-lg font-bold text-emerald-700">
-                Selected
+                {isOfferAccepted ? 'Offer Accepted' : 'Selected'}
               </p>
 
-              <p className="text-sm text-gray-600 mt-2 leading-relaxed">
-                Your placement record confirms a selection. Congratulations!
+              {(profile?.companyName || profile?.packageLPA != null) && (
+                <div className="mt-3 p-3 rounded-lg bg-emerald-50/70 border border-emerald-100 space-y-1">
+                  {profile?.companyName && (
+                    <p className="text-sm font-bold text-gray-900">
+                      {profile.companyName}
+                    </p>
+                  )}
+                  {profile?.packageLPA !== null && profile?.packageLPA !== undefined && (
+                    <p className="text-xs font-semibold text-emerald-800 tabular-nums">
+                      CTC: {formatCTC(profile.packageLPA)}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <p className="text-sm text-gray-600 mt-3 leading-relaxed">
+                {isOfferAccepted
+                  ? 'Your official offer acceptance is recorded. Congratulations!'
+                  : 'Your placement record confirms a selection. Congratulations!'}
               </p>
 
-              <div className="mt-5 p-3 rounded-lg bg-amber-50 border border-amber-100">
+              <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-100">
                 <div className="flex items-start gap-2">
                   <LockKeyhole className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
 
@@ -685,6 +1127,27 @@ export default function StudentDossierPage() {
                   </p>
                 </div>
               </div>
+            </div>
+          ) : isOfferDeclined ? (
+            <div>
+              <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center mb-4">
+                <AlertCircle className="w-6 h-6 text-amber-600" />
+              </div>
+
+              <p className="text-lg font-bold text-amber-800">
+                Offer Declined
+              </p>
+
+              {profile?.companyName && (
+                <p className="text-xs font-semibold text-gray-700 mt-1">
+                  Previous selection: {profile.companyName}
+                  {profile?.packageLPA != null ? ` (${formatCTC(profile.packageLPA)})` : ''}
+                </p>
+              )}
+
+              <p className="text-sm text-gray-600 mt-2 leading-relaxed">
+                Your recorded offer was declined. Contact the Training &amp; Placement Cell regarding drive eligibility rules.
+              </p>
             </div>
           ) : (
             <div>
@@ -736,12 +1199,21 @@ export default function StudentDossierPage() {
             description="Secondary education"
           />
 
-          <AcademicCard
-            icon={BookOpen}
-            label="12th Percentage"
-            value={formatValue(profile?.twelfthPercentage, '%')}
-            description="Higher secondary"
-          />
+          {profile?.academicPathway === 'DIPLOMA' ? (
+            <AcademicCard
+              icon={BookOpen}
+              label="Diploma Percentage"
+              value={formatValue(profile?.diplomaPercentage, '%')}
+              description="Lateral entry diploma"
+            />
+          ) : (
+            <AcademicCard
+              icon={BookOpen}
+              label="12th Percentage"
+              value={formatValue(profile?.twelfthPercentage, '%')}
+              description="Higher secondary"
+            />
+          )}
 
           <AcademicCard
             icon={AlertCircle}
@@ -759,8 +1231,13 @@ export default function StudentDossierPage() {
         </p>
       </section>
 
-      {/* Resume Upload */}
-      <ResumeUploadCard />
+      {/* Student Documents */}
+      <StudentDocumentsCard />
+
+      <ChangePasswordModal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
+      />
 
       {/* Upcoming Drives */}
       <section>

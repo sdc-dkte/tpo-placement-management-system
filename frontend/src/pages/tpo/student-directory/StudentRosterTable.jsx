@@ -3,10 +3,8 @@ import {
   Check,
   AlertTriangle,
   ArrowRight,
-  User,
   Pencil,
   Trash2,
-  FileText,
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
@@ -164,20 +162,8 @@ export default function StudentRosterTable({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100 text-xs">
-            {students.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="py-12 text-center text-gray-500">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <User className="w-8 h-8 text-gray-300" />
-                    <p className="font-semibold text-gray-700">No candidates match your filters</p>
-                    <p className="text-[11px] text-gray-400">
-                      Try clearing or adjusting your branch, CGPA, or status filters.
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
+          <tbody className="divide-y divide-gray-100 text-sm">
+            {
               students.map((student) => {
                 const isSelected = selectedIds.includes(student.id);
                 const isActive = activeStudentId === student.id;
@@ -258,7 +244,9 @@ export default function StudentRosterTable({
 
                     {/* CGPA */}
                     <td className="px-3 py-2.5 text-center font-bold text-gray-900 tabular-nums">
-                      {student.cgpa !== null ? Number(student.cgpa).toFixed(2) : "—"}
+                      {student.cgpa !== null && student.cgpa !== undefined
+                        ? Number(student.cgpa).toFixed(2)
+                        : "—"}
                     </td>
 
                     {/* Backlogs */}
@@ -375,14 +363,6 @@ export default function StudentRosterTable({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onViewDossier && onViewDossier(student)}
-                          title="View Verified Candidate Documents"
-                          className="p-1.5 text-gray-400 hover:text-blue-700 rounded-md hover:bg-blue-50 transition cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => onDeleteStudent && onDeleteStudent(student)}
                           title="Deactivate Candidate Account"
                           className="p-1.5 text-gray-400 hover:text-rose-600 rounded-md hover:bg-rose-50 transition cursor-pointer"
@@ -394,7 +374,7 @@ export default function StudentRosterTable({
                   </tr>
                 );
               })
-            )}
+            }
           </tbody>
         </table>
       </div>

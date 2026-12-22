@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   X,
   Info,
@@ -12,28 +12,51 @@ import {
   ArrowRight,
   FileText,
 } from "lucide-react";
-import { uploadStudentBatchCsvApi } from "../../../api/students";
+import {
+  uploadStudentBatchCsvApi,
+  validateStudentBatchCsvApi,
+} from "../../../api/students";
 import { useAuth } from "../../../context/useAuth";
+import { useDialogModal } from "../../../hooks/useDialogModal";
+
+function parseCsvLine(line) {
+  const fields = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      fields.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
 
 export default function BatchIngestionModal({ isOpen, onClose, onIngestionSuccess }) {
   const { user } = useAuth();
   const dialogRef = useRef(null);
   const busyRef = useRef(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isValidating, setIsValidating] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
+  const [validationPreview, setValidationPreview] = useState(null);
   const [ingestionResult, setIngestionResult] = useState(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog) return;
-    const opener = document.activeElement;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen);
 
   const requestClose = () => {
     if (busyRef.current) return;
@@ -89,23 +112,46 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
     URL.revokeObjectURL(url);
   };
 
+  const acceptSelectedFile = (file) => {
+    if (!file || busyRef.current) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      setUploadError("Only .csv files are supported.");
+      return;
+    }
+    setSelectedFile(file);
+    setValidationPreview(null);
+    setUploadError(null);
+  };
+
   // Handle file drop or selection
   const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (!file.name.toLowerCase().endsWith(".csv")) {
-        setUploadError("Only .csv files are supported.");
-        return;
-      }
-      setSelectedFile(file);
-      setUploadError(null);
-    }
+    acceptSelectedFile(e.target.files?.[0]);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    acceptSelectedFile(e.dataTransfer?.files?.[0]);
   };
 
   // Quick load sample test file from public assets
   const handleLoadSampleFile = async (filePath, fileName) => {
     try {
       setUploadError(null);
+      setValidationPreview(null);
       const res = await fetch(filePath);
       if (!res.ok) throw new Error("Could not load sample test file.");
       const blob = await res.blob();
@@ -116,6 +162,84 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
     }
   };
 
+  // Helper to extract student names and departments from the uploaded CSV text
+  const enrichErrorsWithFile = async (rawErrors = []) => {
+    try {
+      const fileText = await selectedFile.text();
+      const lines = fileText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length <= 1) return rawErrors;
+
+      const header = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+      const nameIdx = header.findIndex((h) => h.includes("name"));
+      const prnIdx = header.findIndex((h) => h.includes("prn"));
+      const deptIdx = header.findIndex(
+        (h) => h.includes("department") || h.includes("dept")
+      );
+
+      return rawErrors.map((err) => {
+        let name = err.name;
+        let dept = err.dept;
+
+        // Match by rowNumber (row 2 in CSV is lines[1])
+        const lineIndex = err.rowNumber ? err.rowNumber - 1 : -1;
+        if (lineIndex > 0 && lineIndex < lines.length) {
+          const parts = parseCsvLine(lines[lineIndex]);
+          if (!name && nameIdx !== -1) name = parts[nameIdx];
+          if (!dept && deptIdx !== -1) dept = parts[deptIdx];
+        }
+
+        // Fallback match by PRN
+        if (!name && err.PRN && prnIdx !== -1) {
+          const matchLine = lines.slice(1).find((l) => {
+            const parts = parseCsvLine(l);
+            return parts[prnIdx] === err.PRN;
+          });
+          if (matchLine) {
+            const parts = parseCsvLine(matchLine);
+            if (nameIdx !== -1) name = parts[nameIdx];
+            if (!dept && deptIdx !== -1) dept = parts[deptIdx];
+          }
+        }
+
+        return {
+          ...err,
+          name: name || err.name || null,
+          dept: dept || err.dept || (err.PRN && err.PRN.length >= 4 ? err.PRN.substring(2, 4) : null),
+        };
+      });
+    } catch {
+      return rawErrors;
+    }
+  };
+
+  // Dry-run validation preview via POST /api/v1/import/students/validate
+  const handleValidatePreview = async () => {
+    if (!selectedFile || busyRef.current) return;
+
+    busyRef.current = true;
+    setIsValidating(true);
+    setUploadError(null);
+    setValidationPreview(null);
+
+    try {
+      const data = await validateStudentBatchCsvApi(selectedFile);
+      const rawFailed = Array.isArray(data?.failedRows) ? data.failedRows : [];
+      const enrichedErrors = await enrichErrorsWithFile(rawFailed);
+
+      setValidationPreview({
+        totalRows: data?.totalRows ?? 0,
+        validRows: data?.validRows ?? 0,
+        failedCount: rawFailed.length,
+        errors: enrichedErrors,
+      });
+    } catch (err) {
+      setUploadError(err.message || "Dry-run CSV validation failed.");
+    } finally {
+      busyRef.current = false;
+      setIsValidating(false);
+    }
+  };
+
   // Execute ingestion upload to existing backend
   const handleExecuteUpload = async () => {
     if (!selectedFile || busyRef.current) return;
@@ -123,56 +247,6 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
     busyRef.current = true;
     setIsUploading(true);
     setUploadError(null);
-
-    // Helper to extract student names and departments from the uploaded CSV text
-    const enrichErrorsWithFile = async (rawErrors = []) => {
-      try {
-        const fileText = await selectedFile.text();
-        const lines = fileText.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        if (lines.length <= 1) return rawErrors;
-
-        const header = lines[0].split(",").map((h) => h.trim().toLowerCase());
-        const nameIdx = header.findIndex((h) => h.includes("name"));
-        const prnIdx = header.findIndex((h) => h.includes("prn"));
-        const deptIdx = header.findIndex(
-          (h) => h.includes("department") || h.includes("dept")
-        );
-
-        return rawErrors.map((err) => {
-          let name = err.name;
-          let dept = err.dept;
-
-          // Match by rowNumber (row 2 in CSV is lines[1])
-          const lineIndex = err.rowNumber ? err.rowNumber - 1 : -1;
-          if (lineIndex > 0 && lineIndex < lines.length) {
-            const parts = lines[lineIndex].split(",").map((p) => p.trim());
-            if (!name && nameIdx !== -1) name = parts[nameIdx];
-            if (!dept && deptIdx !== -1) dept = parts[deptIdx];
-          }
-
-          // Fallback match by PRN
-          if (!name && err.PRN && prnIdx !== -1) {
-            const matchLine = lines.slice(1).find((l) => {
-              const parts = l.split(",").map((p) => p.trim());
-              return parts[prnIdx] === err.PRN;
-            });
-            if (matchLine) {
-              const parts = matchLine.split(",").map((p) => p.trim());
-              if (nameIdx !== -1) name = parts[nameIdx];
-              if (!dept && deptIdx !== -1) dept = parts[deptIdx];
-            }
-          }
-
-          return {
-            ...err,
-            name: name || err.name || null,
-            dept: dept || err.dept || (err.PRN && err.PRN.length >= 4 ? err.PRN.substring(2, 4) : null),
-          };
-        });
-      } catch {
-        return rawErrors;
-      }
-    };
 
     try {
       const data = await uploadStudentBatchCsvApi(selectedFile);
@@ -222,6 +296,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
 
   const resetIngestion = () => {
     setSelectedFile(null);
+    setValidationPreview(null);
     setIngestionResult(null);
     setUploadError(null);
   };
@@ -246,7 +321,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
                 alt="DKTE Logo"
                 className="h-5 w-auto object-contain flex-shrink-0"
               />
-              <h2 id="batch-ingestion-title" className="text-[18px] font-bold text-gray-900 tracking-tight">
+              <h2 id="batch-ingestion-title" tabIndex={-1} className="text-[18px] font-bold text-gray-900 tracking-tight">
                 Import student CSV
               </h2>
             </div>
@@ -258,7 +333,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
           <button
             type="button"
             onClick={requestClose}
-            disabled={isUploading}
+            disabled={isUploading || isValidating}
             aria-label="Close CSV import"
             className="w-8 h-8 rounded flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer disabled:opacity-50"
           >
@@ -296,7 +371,14 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
             <div className="space-y-4">
               <label
                 htmlFor="student-csv-file-input"
-                className="border-2 border-dashed border-gray-300 hover:border-gray-400 rounded-lg p-6 flex flex-col items-center justify-center text-center cursor-pointer transition bg-slate-50/50"
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-lg p-6 flex flex-col items-center justify-center text-center cursor-pointer transition ${
+                  isDragging
+                    ? "border-[#FECC00] bg-amber-50/60"
+                    : "border-gray-300 hover:border-gray-400 bg-slate-50/50"
+                }`}
               >
                 <UploadCloud className="w-9 h-9 text-gray-400 mb-2" />
                 <span className="text-xs font-semibold text-gray-900">
@@ -354,32 +436,111 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
               )}
 
               {selectedFile && (
-                <div className="flex items-center justify-between p-3 bg-slate-100 rounded border border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-gray-700" />
-                    <span className="text-xs font-semibold text-gray-900">{selectedFile.name}</span>
-                    <span className="text-[11px] text-gray-500">
+                <div className="flex items-center justify-between flex-wrap gap-3 p-3 bg-slate-100 rounded border border-slate-200">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-gray-700 shrink-0" />
+                    <span className="text-xs font-semibold text-gray-900 truncate">{selectedFile.name}</span>
+                    <span className="text-[11px] text-gray-500 shrink-0">
                       ({(selectedFile.size / 1024).toFixed(1)} KB)
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isUploading}
-                    onClick={handleExecuteUpload}
-                    className="console-button console-button-primary"
-                  >
-                    {isUploading ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        <span>Validating Batch...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Validate & Ingest Records</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={isValidating || isUploading}
+                      onClick={handleValidatePreview}
+                      className="bg-white hover:bg-gray-50 border border-gray-300 text-gray-800 text-xs font-semibold px-3 py-1.5 rounded transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isValidating ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Checking CSV...</span>
+                        </>
+                      ) : (
+                        <span>Preview Validation</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUploading || isValidating}
+                      onClick={handleExecuteUpload}
+                      className="bg-dkte-gold hover:bg-dkte-gold-hover text-[#111827] text-xs font-bold px-4 py-1.5 rounded transition flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploading ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Ingesting Batch...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{validationPreview ? "Confirm & Ingest Records" : "Validate & Ingest Records"}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {validationPreview && (
+                <div className="space-y-3 p-4 rounded-lg border border-slate-200 bg-white">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
+                        Dry-Run Validation Preview (No Changes Committed)
+                      </h3>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {validationPreview.validRows} of {validationPreview.totalRows} rows ready to import · {validationPreview.failedCount} failed
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                        {validationPreview.validRows} Valid
+                      </span>
+                      {validationPreview.failedCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                          {validationPreview.failedCount} Errors
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {validationPreview.errors.length > 0 && (
+                    <div className="border border-[#E5E7EB] rounded overflow-x-auto">
+                      <table className="w-full min-w-[640px] text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-[#E5E7EB] text-[11px] font-semibold text-gray-500 uppercase h-8">
+                            <th className="w-16 pl-3 py-1.5">Row #</th>
+                            <th className="w-24 px-2 py-1.5">PRN</th>
+                            <th className="w-32 px-2 py-1.5">Student Name</th>
+                            <th className="w-16 px-2 py-1.5">Dept</th>
+                            <th className="px-3 py-1.5">Identified Error Reason</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 text-xs">
+                          {validationPreview.errors.map((err, i) => (
+                            <tr key={i} className="h-10 bg-white">
+                              <td className="pl-3 py-2 font-mono text-gray-500 text-[11px]">
+                                Row {err.rowNumber || i + 1}
+                              </td>
+                              <td className="px-2 py-2 font-mono font-medium text-gray-900">
+                                {err.PRN || "—"}
+                              </td>
+                              <td className="px-2 py-2 font-medium text-gray-900">
+                                {err.name || "—"}
+                              </td>
+                              <td className="px-2 py-2 font-mono text-[10px] text-slate-700">
+                                {err.dept || "—"}
+                              </td>
+                              <td className="px-3 py-2 text-rose-600 font-medium">
+                                {err.errorMessage || err.message}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

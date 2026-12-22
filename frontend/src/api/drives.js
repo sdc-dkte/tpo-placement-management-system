@@ -98,6 +98,28 @@ export const getStudentOfficialSelectionApi = async prn => {
 };
 
 export const getAllDrivesApi = params => collectPages(page => getDrivesApi({ ...params, limit: 100, page }));
+
+export async function getDrivePageApi({ ctcRange = "all", page = 1, limit = 20, ...params } = {}) {
+  if (ctcRange === "all") return getDrivesApi({ ...params, page, limit });
+
+  // The API has no package filter; filter the complete result before paginating.
+  const response = await getAllDrivesApi(params);
+  const matches = response.data.filter(drive => {
+    const ctc = Number(drive.packageLPA);
+    if (!Number.isFinite(ctc) || ctc <= 0) return false;
+    if (ctcRange === "high") return ctc > 10;
+    if (ctcRange === "mid") return ctc >= 6 && ctc <= 10;
+    return ctc < 6;
+  });
+  const totalPages = Math.ceil(matches.length / limit);
+  const currentPage = Math.max(1, Math.min(page, totalPages || 1));
+  return {
+    ...response,
+    data: matches.slice((currentPage - 1) * limit, currentPage * limit),
+    pagination: { page: currentPage, limit, total: matches.length, totalPages },
+  };
+}
+
 export const updateSelectionStatusApi = (id, status) => apiClient(`/selections/${id}/status`, { method: "PATCH", body: { status } });
 export const getSelectionApi = id => apiClient(`/selections/${id}`);
 export const updateDriveApi = (id, body) => apiClient(`/drives/${id}`, { method: "PATCH", body });

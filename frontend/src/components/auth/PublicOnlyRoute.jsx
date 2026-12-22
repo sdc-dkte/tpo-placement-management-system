@@ -1,10 +1,13 @@
 import React from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import { Loader2 } from 'lucide-react';
+import { UnsupportedRoleNotice } from './ProtectedRoute';
+import { resolvePostAuthTarget } from './authRouting';
 
 export default function PublicOnlyRoute() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -20,7 +23,11 @@ export default function PublicOnlyRoute() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/" replace />;
+    const target = resolvePostAuthTarget(user?.role, location.state?.from);
+    if (target) {
+      return <Navigate to={target} replace />;
+    }
+    return <UnsupportedRoleNotice role={user?.role} onLogout={logout} />;
   }
 
   return <Outlet />;

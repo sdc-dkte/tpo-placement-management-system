@@ -1,5 +1,6 @@
 import React from 'react';
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import LoginPage from './pages/auth/LoginPage';
@@ -14,20 +15,23 @@ import StudentDossierPage from './pages/student/StudentDossierPage';
 import StudentDrivesPage from './pages/student/StudentDrivesPage';
 import StudentGuidePage from './pages/student/StudentGuidePage';
 import StudentLayout from './pages/student/StudentLayout';
-import ProtectedRoute from './components/auth/ProtectedRoute';
+import ProtectedRoute, { UnsupportedRoleNotice } from './components/auth/ProtectedRoute';
+import { resolvePostAuthTarget } from './components/auth/authRouting';
 import PublicOnlyRoute from './components/auth/PublicOnlyRoute';
 
 function RootRedirect() {
-  const { user } = useAuth();
-  if (user?.role === 'STUDENT') {
-    return <Navigate to="/portal/dossier" replace />;
+  const { user, logout } = useAuth();
+  const target = resolvePostAuthTarget(user?.role);
+  if (target) {
+    return <Navigate to={target} replace />;
   }
-  return <Navigate to="/students" replace />;
+  return <UnsupportedRoleNotice role={user?.role} onLogout={logout} />;
 }
 
 function AppRoutes() {
   return (
-      <AuthProvider>
+      <MotionConfig reducedMotion="user">
+        <AuthProvider>
         <Routes>
           {/* Public Authentication Route */}
           <Route element={<PublicOnlyRoute />}>
@@ -49,6 +53,7 @@ function AppRoutes() {
                 <Route path="/analytics" element={<TpoAnalyticsPage />} />
 
                 {/* /tpo/* aliases for backwards compatibility */}
+                <Route path="/tpo" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/tpo/dashboard" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/tpo/students" element={<Navigate to="/students" replace />} />
                 <Route path="/tpo/drives" element={<Navigate to="/drives" replace />} />
@@ -71,7 +76,8 @@ function AppRoutes() {
           {/* Catch-all fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </AuthProvider>
+        </AuthProvider>
+      </MotionConfig>
   );
 }
 

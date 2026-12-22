@@ -79,7 +79,7 @@ export async function getDepartmentsApi() {
  * Fetch companies for the report filter.
  */
 export async function getCompaniesApi() {
-  return apiClient("/companies?limit=100");
+  return apiClient("/companies?limit=100&isActive=true");
 }
 
 /**
@@ -119,7 +119,9 @@ async function downloadReportApi(format, params = {}) {
     const errorData = await response.json().catch(() => null);
 
     const error = new Error(
-      errorData?.message || `Report download failed (${response.status})`
+      errorData?.error?.message ||
+        errorData?.message ||
+        `Report download failed (${response.status})`
     );
 
     error.status = response.status;
@@ -165,8 +167,8 @@ async function downloadReportApi(format, params = {}) {
   } finally {
     downloadLink.remove();
 
-    // Delay revocation so the browser can start the download.
-    window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+    // Delay revocation so larger PDF/Excel downloads finish reading the blob URL.
+    window.setTimeout(() => URL.revokeObjectURL(fileUrl), 10000);
   }
 }
 

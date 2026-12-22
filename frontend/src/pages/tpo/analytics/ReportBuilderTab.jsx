@@ -1,16 +1,23 @@
-
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
   Download,
   FileSpreadsheet,
   FileText,
-  Search,
-  RotateCcw,
-  ChevronLeft,
-  ChevronRight,
   LoaderCircle,
+  RotateCcw,
+  Search,
+  ShieldAlert,
 } from "lucide-react";
 
+import { useAuth } from "../../../context/useAuth";
 import {
   getDepartmentsApi,
   getCompaniesApi,
@@ -18,6 +25,7 @@ import {
   downloadReportPdfApi,
   downloadReportExcelApi,
 } from "../../../api/reports";
+import { extractApiErrorMessage } from "./analyticsUtils";
 
 const INITIAL_FILTERS = {
   search: "",
@@ -26,6 +34,21 @@ const INITIAL_FILTERS = {
   company: "ALL",
   placementStatus: "ALL",
 };
+
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+
+const TABLE_COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "PRN", label: "PRN" },
+  { key: "department", label: "Department" },
+  { key: "batch", label: "Batch" },
+  { key: "placementStatus", label: "Status" },
+  { key: "company", label: "Company" },
+  { key: "packageLPA", label: "Package" },
+  { key: "offerStatus", label: "Offer" },
+];
+
+const DEFAULT_VISIBLE_COLUMNS = TABLE_COLUMNS.map((column) => column.key);
 
 const TEMPLATES = [
   {
@@ -62,11 +85,6 @@ const TEMPLATES = [
   },
 ];
 
-/**
- * Validate academic batch format.
- * Expected format: YYYY-YY
- * Example: 2026-27
- */
 function isValidAcademicBatch(batch) {
   if (!batch || batch === "ALL") {
     return true;
@@ -93,12 +111,33 @@ function formatPackage(value) {
     : "—";
 }
 
-function getErrorMessage(error) {
-  return error?.message || "Something went wrong. Please try again.";
+function compareValues(aValue, bValue, key, direction) {
+  const aEmpty = aValue === null || aValue === undefined || aValue === "";
+  const bEmpty = bValue === null || bValue === undefined || bValue === "";
+
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+
+  let result = 0;
+  if (key === "packageLPA") {
+    result = Number(aValue) - Number(bValue);
+  } else {
+    result = String(aValue).localeCompare(String(bValue), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  }
+
+  return direction === "asc" ? result : -result;
 }
 
 export default function ReportBuilderTab() {
+  const navigate = useNavigate();
+  const { logout } = useAuth();
+
   const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [batchInput, setBatchInput] = useState("");
 
   const [departments, setDepartments] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -116,36 +155,67 @@ export default function ReportBuilderTab() {
 
   const [error, setError] = useState("");
   const [lookupError, setLookupError] = useState("");
+  const [accessDeniedError, setAccessDeniedError] = useState("");
 
   const [exporting, setExporting] = useState("");
-
   const [selectedTemplate, setSelectedTemplate] = useState("");
 
-  // Prevents outdated requests from replacing newer results.
+  const [visibleColumns, setVisibleColumns] = useState(DEFAULT_VISIBLE_COLUMNS);
+  const [isColumnMenuOpen, setIsColumnMenuOpen] = useState(false);
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
+
   const requestId = useRef(0);
+  const columnMenuRef = useRef(null);
+
+  const handleHttpError = useCallback(
+    async (err) => {
+      const status = err?.status;
+      if (status === 401) {
+        if (logout) {
+          await logout().catch(() => {});
+        }
+        navigate("/login", { replace: true });
+        return "AUTH_REDIRECT";
+      }
+      if (status === 403) {
+        setAccessDeniedError(
+          extractApiErrorMessage(
+            err,
+            "Access restricted to TPO Admin / Staff accounts."
+          )
+        );
+        return "FORBIDDEN";
+      }
+      return "OTHER";
+    },
+    [logout, navigate]
+  );
 
   const isBatchValid = isValidAcademicBatch(filters.batch);
 
   const isDepartmentTemplateIncomplete =
-    selectedTemplate === "department" &&
-    filters.department === "ALL";
+    selectedTemplate === "department" && filters.department === "ALL";
 
   const isSeasonTemplateIncomplete =
     selectedTemplate === "season" &&
-    !isBatchValid;
+    (filters.batch === "ALL" || !isBatchValid);
+
+  const isCompanyTemplateIncomplete =
+    selectedTemplate === "company" && filters.company === "ALL";
+
+  const isTemplateIncomplete =
+    isDepartmentTemplateIncomplete ||
+    isSeasonTemplateIncomplete ||
+    isCompanyTemplateIncomplete;
 
   const templateMessage = isDepartmentTemplateIncomplete
     ? "Please select a department to complete the Department Placed Dossier."
-    : isSeasonTemplateIncomplete
-      ? "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
-      : !isBatchValid
-        ? "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
+    : isSeasonTemplateIncomplete && filters.batch === "ALL"
+      ? "Please enter an academic batch in YYYY-YY format (e.g. 2026-27) to complete the Season Placement Sheet."
+      : isCompanyTemplateIncomplete
+        ? "Please select a company to complete the Company Hires List."
         : "";
 
-  const isTemplateIncomplete =
-    isDepartmentTemplateIncomplete || isSeasonTemplateIncomplete;
-
-  // Update an individual filter and reset pagination.
   const updateFilter = (key, value) => {
     setFilters((previous) => ({
       ...previous,
@@ -160,14 +230,20 @@ export default function ReportBuilderTab() {
     setError("");
   };
 
-  // Apply a report template while preserving existing selections.
+  const handleBatchChange = (event) => {
+    const rawValue = event.target.value;
+    setBatchInput(rawValue);
+    updateFilter("batch", rawValue.trim() || "ALL");
+  };
+
   const applyTemplate = (template) => {
     setSelectedTemplate(template.id);
+    setBatchInput("");
 
-    setFilters((previous) => ({
-      ...previous,
+    setFilters({
+      ...INITIAL_FILTERS,
       ...template.filters,
-    }));
+    });
 
     setPagination((previous) => ({
       ...previous,
@@ -177,8 +253,8 @@ export default function ReportBuilderTab() {
     setError("");
   };
 
-  // Reset all filters and the selected template.
   const resetFilters = () => {
+    setBatchInput("");
     setFilters({ ...INITIAL_FILTERS });
     setSelectedTemplate("");
 
@@ -190,7 +266,58 @@ export default function ReportBuilderTab() {
     setError("");
   };
 
-  // Load department and company filter options.
+  const toggleColumn = (columnKey) => {
+    setVisibleColumns((previous) => {
+      if (previous.includes(columnKey)) {
+        if (previous.length <= 1) return previous;
+        return previous.filter((item) => item !== columnKey);
+      }
+
+      return TABLE_COLUMNS.filter(
+        (column) => column.key === columnKey || previous.includes(column.key)
+      ).map((column) => column.key);
+    });
+  };
+
+  const handleSort = (columnKey) => {
+    setSortConfig((previous) => {
+      if (previous.key !== columnKey) {
+        return { key: columnKey, direction: "asc" };
+      }
+      if (previous.direction === "asc") {
+        return { key: columnKey, direction: "desc" };
+      }
+      return { key: null, direction: "asc" };
+    });
+  };
+
+  useEffect(() => {
+    if (!isColumnMenuOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (
+        columnMenuRef.current &&
+        !columnMenuRef.current.contains(event.target)
+      ) {
+        setIsColumnMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsColumnMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isColumnMenuOpen]);
+
   useEffect(() => {
     let active = true;
 
@@ -199,11 +326,10 @@ export default function ReportBuilderTab() {
       setLookupError("");
 
       try {
-        const [departmentResponse, companyResponse] =
-          await Promise.all([
-            getDepartmentsApi(),
-            getCompaniesApi(),
-          ]);
+        const [departmentResponse, companyResponse] = await Promise.all([
+          getDepartmentsApi(),
+          getCompaniesApi(),
+        ]);
 
         if (!active) return;
 
@@ -214,14 +340,13 @@ export default function ReportBuilderTab() {
         );
 
         setCompanies(
-          Array.isArray(companyResponse?.data)
-            ? companyResponse.data
-            : []
+          Array.isArray(companyResponse?.data) ? companyResponse.data : []
         );
       } catch (err) {
-        if (active) {
-          setLookupError(getErrorMessage(err));
-        }
+        if (!active) return;
+        const handled = await handleHttpError(err);
+        if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
+        setLookupError(extractApiErrorMessage(err));
       } finally {
         if (active) {
           setLookupLoading(false);
@@ -234,26 +359,21 @@ export default function ReportBuilderTab() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [handleHttpError]);
 
-  // Fetch report preview only when the batch is valid.
   useEffect(() => {
     const currentRequestId = ++requestId.current;
 
-    // An incomplete or invalid batch must never trigger a report request.
     if (!isValidAcademicBatch(filters.batch)) {
       setLoading(false);
       setStudents([]);
+      setError("");
 
       setPagination((previous) => ({
         ...previous,
         total: 0,
         totalPages: 0,
       }));
-
-      setError(
-        "Please enter a valid academic batch in YYYY-YY format, such as 2026-27."
-      );
 
       return undefined;
     }
@@ -271,11 +391,7 @@ export default function ReportBuilderTab() {
 
         if (currentRequestId !== requestId.current) return;
 
-        setStudents(
-          Array.isArray(response?.data)
-            ? response.data
-            : []
-        );
+        setStudents(Array.isArray(response?.data) ? response.data : []);
 
         setPagination((previous) => ({
           ...previous,
@@ -287,6 +403,9 @@ export default function ReportBuilderTab() {
       } catch (err) {
         if (currentRequestId !== requestId.current) return;
 
+        const handled = await handleHttpError(err);
+        if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
+
         setStudents([]);
 
         setPagination((previous) => ({
@@ -295,7 +414,7 @@ export default function ReportBuilderTab() {
           totalPages: 0,
         }));
 
-        setError(getErrorMessage(err));
+        setError(extractApiErrorMessage(err));
       } finally {
         if (currentRequestId === requestId.current) {
           setLoading(false);
@@ -306,14 +425,10 @@ export default function ReportBuilderTab() {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [filters, pagination.page, pagination.limit]);
+  }, [filters, pagination.page, pagination.limit, handleHttpError]);
 
-  // Export report using the currently selected filters.
   const handleExport = async (format) => {
     if (!isBatchValid) {
-      setError(
-        "Please enter a valid academic batch in YYYY-YY format."
-      );
       return;
     }
 
@@ -332,13 +447,32 @@ export default function ReportBuilderTab() {
         await downloadReportExcelApi(filters);
       }
     } catch (err) {
-      setError(getErrorMessage(err));
+      const handled = await handleHttpError(err);
+      if (handled === "AUTH_REDIRECT" || handled === "FORBIDDEN") return;
+      setError(extractApiErrorMessage(err));
     } finally {
       setExporting("");
     }
   };
 
-  // Identify currently applied filters.
+  const activeColumns = useMemo(
+    () =>
+      TABLE_COLUMNS.filter((column) => visibleColumns.includes(column.key)),
+    [visibleColumns]
+  );
+
+  const sortedStudents = useMemo(() => {
+    if (!sortConfig.key) return students;
+    return [...students].sort((a, b) =>
+      compareValues(
+        a?.[sortConfig.key],
+        b?.[sortConfig.key],
+        sortConfig.key,
+        sortConfig.direction
+      )
+    );
+  }, [students, sortConfig]);
+
   const activeFilters = Object.entries(filters).filter(
     ([key, value]) => key !== "search" && value !== "ALL"
   );
@@ -350,19 +484,33 @@ export default function ReportBuilderTab() {
     placementStatus: "Status",
   };
 
+  if (accessDeniedError) {
+    return (
+      <section className="bg-white border border-red-200 rounded p-6 flex items-start gap-3">
+        <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+        <div>
+          <h2 className="text-sm font-bold text-[#111827]">
+            TPO Access Required
+          </h2>
+          <p className="text-xs text-gray-600 mt-1">{accessDeniedError}</p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#FECC00]/50 bg-[#FECC00]/20">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-gray-200 bg-slate-50">
             <FileSpreadsheet className="h-5 w-5 text-[#111827]" />
           </div>
 
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-[#111827]">
+            <h2 className="text-base font-bold tracking-tight text-[#111827]">
               Report Builder &amp; Exports
-            </h1>
+            </h2>
 
             <p className="mt-1 text-xs text-gray-600">
               Create placement reports, preview matching students, and export your results.
@@ -423,23 +571,24 @@ export default function ReportBuilderTab() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {TEMPLATES.map((template) => (
             <button
               key={template.id}
               type="button"
               onClick={() => applyTemplate(template)}
               aria-pressed={selectedTemplate === template.id}
-              className={`rounded border p-3 text-left transition hover:border-[#FECC00] hover:bg-yellow-50 ${selectedTemplate === template.id
-                ? "border-[#FECC00] bg-yellow-50"
-                : "border-[#E5E7EB] bg-[#F8FAFC]"
-                }`}
+              className={`rounded border p-3 text-left transition hover:border-gray-400 hover:bg-slate-50 ${
+                selectedTemplate === template.id
+                  ? "border-gray-900 bg-slate-100"
+                  : "border-[#E5E7EB] bg-[#F8FAFC]"
+              }`}
             >
               <p className="text-xs font-bold text-[#111827]">
                 {template.title}
               </p>
 
-              <p className="mt-1 text-xs leading-5 text-gray-600">
+              <p className="hidden sm:block mt-1 text-xs leading-5 text-gray-600">
                 {template.description}
               </p>
             </button>
@@ -480,9 +629,9 @@ export default function ReportBuilderTab() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
           {/* Search */}
-          <label className="sm:col-span-2 xl:col-span-1">
+          <label className="col-span-2 xl:col-span-1 min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
               Search students
             </span>
@@ -503,7 +652,7 @@ export default function ReportBuilderTab() {
           </label>
 
           {/* Department */}
-          <label>
+          <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
               Department
             </span>
@@ -527,27 +676,24 @@ export default function ReportBuilderTab() {
           </label>
 
           {/* Batch */}
-          <label>
+          <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
               Batch
             </span>
 
             <input
               type="text"
-              value={filters.batch === "ALL" ? "" : filters.batch}
-              onChange={(event) =>
-                updateFilter(
-                  "batch",
-                  event.target.value.trim() || "ALL"
-                )
-              }
+              value={batchInput}
+              onChange={handleBatchChange}
+              onBlur={() => setBatchInput((previous) => previous.trim())}
               placeholder="e.g. 2026-27"
               aria-invalid={!isBatchValid}
               aria-describedby={!isBatchValid ? "batch-error" : undefined}
-              className={`w-full rounded border px-3 py-2 text-xs outline-none ${!isBatchValid
-                ? "border-red-400 focus:border-red-500"
-                : "border-[#D1D5DB] focus:border-[#111827]"
-                }`}
+              className={`w-full rounded border px-3 py-2 text-xs outline-none ${
+                !isBatchValid
+                  ? "border-red-400 focus:border-red-500"
+                  : "border-[#D1D5DB] focus:border-[#111827]"
+              }`}
             />
 
             {!isBatchValid && (
@@ -555,13 +701,13 @@ export default function ReportBuilderTab() {
                 id="batch-error"
                 className="mt-1 block text-[11px] text-red-600"
               >
-                Enter a valid batch, e.g. 2026-27.
+                Enter a valid batch in YYYY-YY format, e.g. 2026-27.
               </span>
             )}
           </label>
 
           {/* Company */}
-          <label>
+          <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
               Company
             </span>
@@ -585,7 +731,7 @@ export default function ReportBuilderTab() {
           </label>
 
           {/* Placement Status */}
-          <label>
+          <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-gray-700">
               Placement status
             </span>
@@ -612,7 +758,7 @@ export default function ReportBuilderTab() {
       </div>
 
       {/* Student Report Preview */}
-      <div className="overflow-hidden rounded border border-[#E5E7EB] bg-white">
+      <div className="rounded border border-[#E5E7EB] bg-white">
         {/* Preview Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] p-4">
           <div>
@@ -627,9 +773,83 @@ export default function ReportBuilderTab() {
             </p>
           </div>
 
-          <span className="rounded border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-gray-700">
-            {pagination.total} Records
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Column Selector */}
+            <div className="relative" ref={columnMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsColumnMenuOpen((previous) => !previous)}
+                aria-expanded={isColumnMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-1.5 rounded border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#111827] hover:bg-gray-50 cursor-pointer"
+              >
+                <Columns3 className="h-3.5 w-3.5 text-gray-600" />
+                <span>
+                  Columns ({activeColumns.length}/{TABLE_COLUMNS.length})
+                </span>
+              </button>
+
+              {isColumnMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Toggle table columns"
+                  className="absolute left-0 sm:left-auto sm:right-0 z-30 mt-1.5 w-52 rounded border border-[#E5E7EB] bg-white p-2 shadow-lg"
+                >
+                  <div className="flex items-center justify-between border-b border-gray-100 pb-1.5 mb-1.5 px-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Visible Columns
+                    </span>
+                    {visibleColumns.length < TABLE_COLUMNS.length && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleColumns(DEFAULT_VISIBLE_COLUMNS)
+                        }
+                        className="text-[11px] font-semibold text-[#111827] hover:underline cursor-pointer"
+                      >
+                        Show all
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {TABLE_COLUMNS.map((column) => {
+                      const isChecked = visibleColumns.includes(column.key);
+                      const isLastRemaining =
+                        isChecked && visibleColumns.length <= 1;
+
+                      return (
+                        <button
+                          key={column.key}
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={isChecked}
+                          disabled={isLastRemaining}
+                          onClick={() => toggleColumn(column.key)}
+                          className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                        >
+                          <span>{column.label}</span>
+                          <span
+                            className={`flex h-4 w-4 items-center justify-center rounded border ${
+                              isChecked
+                                ? "border-[#111827] bg-[#111827] text-white"
+                                : "border-gray-300 bg-white"
+                            }`}
+                          >
+                            {isChecked && <Check className="h-3 w-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <span className="rounded border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-gray-700 tabular-nums">
+              {pagination.total} Records
+            </span>
+          </div>
         </div>
 
         {/* Applied Filters */}
@@ -671,91 +891,152 @@ export default function ReportBuilderTab() {
             </div>
           )}
 
-          <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+          <table
+            className={`w-full border-collapse text-left text-xs ${
+              activeColumns.length > 5 ? "min-w-[920px]" : "min-w-full"
+            }`}
+          >
             <thead className="bg-[#F8FAFC] text-gray-600">
               <tr>
-                {[
-                  "#",
-                  "Name",
-                  "PRN",
-                  "Department",
-                  "Batch",
-                  "Status",
-                  "Company",
-                  "Package",
-                  "Offer",
-                ].map((heading) => (
-                  <th
-                    key={heading}
-                    className="border-b border-[#E5E7EB] px-3 py-3 font-semibold"
-                  >
-                    {heading}
-                  </th>
-                ))}
+                <th className="border-b border-[#E5E7EB] px-3 py-3 font-semibold">
+                  #
+                </th>
+
+                {activeColumns.map((column) => {
+                  const isSorted = sortConfig.key === column.key;
+                  const ariaSort = isSorted
+                    ? sortConfig.direction === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : "none";
+
+                  return (
+                    <th
+                      key={column.key}
+                      aria-sort={ariaSort}
+                      className="border-b border-[#E5E7EB] px-3 py-3 font-semibold"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort(column.key)}
+                        className="inline-flex items-center gap-1 font-semibold text-gray-600 hover:text-[#111827] cursor-pointer"
+                      >
+                        <span>{column.label}</span>
+                        {isSorted ? (
+                          sortConfig.direction === "asc" ? (
+                            <ArrowUp className="h-3.5 w-3.5 text-[#111827]" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5 text-[#111827]" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 text-gray-400" />
+                        )}
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
 
             <tbody>
-              {!loading && students.length === 0 && !error && (
+              {!loading && sortedStudents.length === 0 && !error && (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={activeColumns.length + 1}
                     className="px-4 py-10 text-center text-gray-500"
                   >
-                    No student records match the selected filters.
+                    {!isBatchValid
+                      ? "Enter a valid academic batch (YYYY-YY) to preview matching records."
+                      : "No student records match the selected filters."}
                   </td>
                 </tr>
               )}
 
-              {students.map((student, index) => (
+              {sortedStudents.map((student, index) => (
                 <tr
                   key={student.id || student.PRN}
                   className="border-b border-[#E5E7EB] last:border-0 hover:bg-gray-50"
                 >
-                  <td className="px-3 py-3 text-gray-500">
+                  <td className="px-3 py-3 text-gray-500 tabular-nums">
                     {(pagination.page - 1) * pagination.limit + index + 1}
                   </td>
 
-                  <td className="px-3 py-3 font-semibold text-[#111827]">
-                    {student.name || "—"}
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {student.PRN || "—"}
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {student.department || "—"}
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {student.batch || "—"}
-                  </td>
-
-                  <td className="px-3 py-3">
-                    <span
-                      className={`rounded px-2 py-1 text-[11px] font-semibold ${student.placementStatus === "PLACED"
-                        ? "bg-green-50 text-green-700"
-                        : "bg-orange-50 text-orange-700"
-                        }`}
-                    >
-                      {student.placementStatus === "PLACED"
-                        ? "Placed"
-                        : "Not placed"}
-                    </span>
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {student.company || "—"}
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {formatPackage(student.packageLPA)}
-                  </td>
-
-                  <td className="px-3 py-3 text-gray-700">
-                    {student.offerStatus || "—"}
-                  </td>
+                  {activeColumns.map((column) => {
+                    switch (column.key) {
+                      case "name":
+                        return (
+                          <td
+                            key={column.key}
+                            className="px-3 py-3 font-semibold text-[#111827]"
+                          >
+                            {student.name || "—"}
+                          </td>
+                        );
+                      case "PRN":
+                        return (
+                          <td
+                            key={column.key}
+                            className="px-3 py-3 text-gray-700 tabular-nums"
+                          >
+                            {student.PRN || "—"}
+                          </td>
+                        );
+                      case "department":
+                        return (
+                          <td key={column.key} className="px-3 py-3 text-gray-700">
+                            {student.department || "—"}
+                          </td>
+                        );
+                      case "batch":
+                        return (
+                          <td
+                            key={column.key}
+                            className="px-3 py-3 text-gray-700 tabular-nums"
+                          >
+                            {student.batch || "—"}
+                          </td>
+                        );
+                      case "placementStatus":
+                        return (
+                          <td key={column.key} className="px-3 py-3">
+                            <span
+                              className={`rounded px-2 py-1 text-[11px] font-semibold ${
+                                student.placementStatus === "PLACED"
+                                  ? "bg-green-50 text-green-700"
+                                  : "bg-orange-50 text-orange-700"
+                              }`}
+                            >
+                              {student.placementStatus === "PLACED"
+                                ? "Placed"
+                                : "Not placed"}
+                            </span>
+                          </td>
+                        );
+                      case "company":
+                        return (
+                          <td key={column.key} className="px-3 py-3 text-gray-700">
+                            {student.company || "—"}
+                          </td>
+                        );
+                      case "packageLPA":
+                        return (
+                          <td
+                            key={column.key}
+                            className="px-3 py-3 text-gray-700 tabular-nums"
+                          >
+                            {formatPackage(student.packageLPA)}
+                          </td>
+                        );
+                      case "offerStatus":
+                        return (
+                          <td key={column.key} className="px-3 py-3 text-gray-700">
+                            {student.offerStatus || "—"}
+                          </td>
+                        );
+                      default:
+                        return null;
+                    }
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -764,9 +1045,34 @@ export default function ReportBuilderTab() {
 
         {/* Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] px-4 py-3">
-          <p className="text-xs text-gray-500">
-            Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs text-gray-500 tabular-nums">
+              Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
+            </p>
+
+            <label className="inline-flex items-center gap-1.5 text-xs text-gray-600">
+              <span>Rows</span>
+              <select
+                aria-label="Rows per page"
+                value={pagination.limit}
+                onChange={(event) =>
+                  setPagination((previous) => ({
+                    ...previous,
+                    limit: Number(event.target.value),
+                    page: 1,
+                  }))
+                }
+                disabled={loading}
+                className="rounded border border-[#D1D5DB] bg-white px-2 py-1 text-xs font-semibold text-gray-700 outline-none focus:border-[#111827]"
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           <div className="flex items-center gap-2">
             <button

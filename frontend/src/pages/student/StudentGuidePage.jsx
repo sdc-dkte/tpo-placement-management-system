@@ -12,7 +12,6 @@ import {
   MessageSquare,
   CheckCircle2,
   ArrowRight,
-  ExternalLink,
   Lightbulb,
   Target,
   AlertCircle,
@@ -108,7 +107,7 @@ const preparationAreas = [
 
 const reminders = [
   'Keep your student profile information accurate and updated.',
-  'Check your eligibility status before applying for a drive.',
+  'Check your eligibility status and drive instructions for upcoming campus drives.',
   'Read the recruitment instructions carefully.',
   'Keep your resume and relevant documents ready.',
   'Attend scheduled assessments and interviews on time.',
@@ -197,8 +196,7 @@ function PreparationCard({ item }) {
 
 export default function StudentGuidePage() {
   return (
-    <main className="min-h-screen w-full bg-gray-50">
-      <div className="mx-auto max-w-7xl space-y-10 px-4 py-7 sm:px-6 lg:px-8 lg:py-10">
+    <div className="space-y-10">
 
         {/* Hero */}
         <section
@@ -374,10 +372,12 @@ export default function StudentGuidePage() {
 
               <p className="mt-2 text-sm leading-6 text-gray-700">
                 Eligibility requirements may differ between companies and
-                recruitment drives. Always refer to the official drive
-                announcement and instructions provided by the Training and
-                Placement Office. Your portal displays the eligibility
-                information available for each respective drive.
+                recruitment drives. Shortlists and eligibility statuses are
+                managed centrally by the Training and Placement Office from
+                verified academic records—this portal is a read-only
+                noticeboard without manual self-application. Always refer to
+                the official drive announcement and instructions provided by
+                the TPO.
               </p>
 
               <Link
@@ -417,7 +417,6 @@ export default function StudentGuidePage() {
             Follow official TPO announcements for the latest instructions.
           </p>
         </footer>
-      </div>
-    </main>
+    </div>
   );
 }

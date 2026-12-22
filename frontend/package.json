@@ -9,10 +9,11 @@
     "lint": "eslint .",
     "test:dashboard": "node --test test/dashboard.test.js",
     "test:sidebar": "node --test test/sidebar.test.js",
-    "test:drives": "node --test test/selectionImport.test.js test/pagination.test.js test/gmailDrafts.test.js test/selectionReview.test.js test/eligibilityChecks.test.js test/placementActions.test.js test/drivesApi.test.js test/selectionPreview.test.js",
+    "test:drives": "node --test test/selectionImport.test.js test/pagination.test.js test/gmailDrafts.test.js test/selectionReview.test.js test/eligibilityChecks.test.js test/placementActions.test.js test/drivesApi.test.js test/selectionPreview.test.js test/driveEdit.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
+    "framer-motion": "^15.0.3",
     "lucide-react": "^1.61.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -296,6 +296,26 @@ Use `src/components/console/ConsoleUI.jsx` and the `console-*` component styles 
 
 Do not change workflow policy or fabricate account/academic context to fill a layout. Shared styling should remain scoped to these page families so unfinished dashboard/company/analytics screens are unaffected.
 
+## Console UI maintenance
+
+Drives, students, companies and analytics use `ConsolePageHeader` inside `console-page`. Use one page title, followed by the page's controls and data; avoid additional decorative introduction cards. Analytics keeps a single section-tab strip.
+
+- Keep operational controls at least 36px tall on desktop and 44px on small screens. Use the shared `DriveStatusBadge` for drive lifecycle colors.
+- Summaries stay compact on mobile. `ConsoleFilterPanel` collapses secondary filters on small screens while keeping search visible.
+- Render `ConsoleEmptyState` outside horizontally scrolling tables so the message and recovery actions remain visible.
+- Use native dialogs with `useDialogModal` for focus containment, focus restoration and background scroll locking. Form dialogs guard pending saves and confirm discarding edits.
+- Drive links open `/drives/:driveId`.
+- Label page-scoped student exports **Export current page**; selected exports retain their explicit selection scope.
+- Keep motion restrained and purposeful: wrap routes in Framer Motion `<MotionConfig reducedMotion="user">`, animate native `<dialog>`/drawer entries and `@media (prefers-reduced-motion: reduce)` fallbacks in `index.css`, and use shared Framer Motion indicators/transitions for filter tabs, floating bulk actions, route fades, and card hover states.
+
+
+## TPO navigation and control sizing
+
+The TPO shell uses a 288px sidebar on screens at least 1024px wide. Smaller screens use a modal navigation drawer so the workspace keeps its width. Navigation rows are at least 48px tall, with 14px labels and 20px icons; account details and sign out occupy a separate footer. The navigation area scrolls independently on short screens. Keep the gold accent on the active item and use visible keyboard focus.
+
+Within the TPO shell, shared buttons, search fields and selects use 40px desktop heights and 44px on phones. Buttons, selects and filter tabs use 14px text. Apply these through the shared console classes rather than page-specific size overrides.
+
+
 ## TPO dashboard overview
 
 The dashboard is the starting point for daily placement work. Keep its sections in this order:

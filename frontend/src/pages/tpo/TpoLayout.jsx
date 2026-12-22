@@ -17,7 +17,6 @@ import { useAuth } from "../../context/useAuth";
 import { useDialogModal } from "../../hooks/useDialogModal";
 
 const SIDEBAR_STORAGE_KEY = "tpo.sidebar.collapsed";
-
 const NAV_ITEMS = [
   {
     label: "Overview",
@@ -276,7 +275,12 @@ export default function TpoLayout() {
       )}
 
       <div id="tpo-workspace" tabIndex={-1} className="flex-1 flex flex-col min-w-0 lg:pt-0 pt-16 bg-[#F8FAFC]">
-        <Outlet />
+        <div
+          key={location.pathname}
+          className="flex-1 flex flex-col min-w-0 animate-fadeIn"
+        >
+          <Outlet />
+        </div>
       </div>
     </div>
   );

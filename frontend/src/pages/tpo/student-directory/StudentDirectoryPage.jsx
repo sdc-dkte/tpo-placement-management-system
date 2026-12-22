@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   UploadCloud,
   Download,
@@ -16,7 +16,7 @@ import {
   deleteStudentApi,
 } from "../../../api/students";
 
-import { ConsolePageHeader, ConsoleButton } from "../../../components/console/ConsoleUI";
+import { ConsolePageHeader, ConsoleButton, ConsoleEmptyState } from "../../../components/console/ConsoleUI";
 import StudentStatsBar from "./StudentStatsBar";
 import BranchFilterChips from "./BranchFilterChips";
 import StudentFilterToolbar from "./StudentFilterToolbar";
@@ -98,7 +98,7 @@ function mapBackendStudentToRoster(student) {
     twelfthPercentage: student.twelfthPercentage ?? null,
     diplomaPercentage: student.diplomaPercentage ?? null,
     graduationYear: student.graduationYear || 2026,
-    drivesParticipated: student.driveParticipations || [],
+    drivesParticipated: student.driveParticipations || student.drivesParticipated || [],
   };
 }
 
@@ -124,9 +124,12 @@ export default function StudentDirectoryPage() {
   const [cgpaFilter, setCgpaFilter] = useState("ALL");
   const [backlogFilter, setBacklogFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [activeFilter, setActiveFilter] = useState("ACTIVE");
+  const [graduationYearFilter, setGraduationYearFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState("asc");
   const [selectedIds, setSelectedIds] = useState([]);
+  const selectedStudentsCacheRef = useRef(new Map());
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
@@ -175,8 +178,6 @@ export default function StudentDirectoryPage() {
     fetchOverview();
   }, [fetchDepartments, fetchOverview]);
 
-  // Clean, truthful synchronization status display
-  const syncStatus = "Institutional Roster Active • All 8 Branches Enrolled";
 
   // Reconciled KPI metrics ensuring Total = Placed + Unplaced across all & department filters
   const reconciledKPIs = useMemo(() => {
@@ -244,6 +245,12 @@ export default function StudentDirectoryPage() {
         params.status = statusFilter;
       }
 
+      if (graduationYearFilter !== "ALL") {
+        params.graduationYear = Number(graduationYearFilter);
+      }
+
+      params.isActive = activeFilter === "INACTIVE" ? "false" : "true";
+
       const res = await getStudentsApi(params);
 
       if (res?.data && Array.isArray(res.data)) {
@@ -258,6 +265,9 @@ export default function StudentDirectoryPage() {
         }
 
         const rosterStudents = res.data.map(mapBackendStudentToRoster);
+        rosterStudents.forEach((student) => {
+          selectedStudentsCacheRef.current.set(student.id, student);
+        });
 
         setStudents(rosterStudents);
         setServerTotalCount(total);
@@ -284,6 +294,8 @@ export default function StudentDirectoryPage() {
     cgpaFilter,
     backlogFilter,
     statusFilter,
+    activeFilter,
+    graduationYearFilter,
     sortBy,
     sortOrder,
     departments,
@@ -335,20 +347,38 @@ export default function StudentDirectoryPage() {
     setCgpaFilter("ALL");
     setBacklogFilter("ALL");
     setStatusFilter("ALL");
+    setActiveFilter("ACTIVE");
+    setGraduationYearFilter("ALL");
     setSortBy("name");
     setSortOrder("asc");
     setCurrentPage(1);
   };
 
+  const escapeCsvCell = (value) => {
+    const str = value === null || value === undefined ? "" : String(value);
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+
   // Export filtered roster to CSV
   const handleExportRoster = (targetList = students) => {
-    let csv =
-      "PRN,Candidate Name,Email,Branch,CGPA,Backlogs,Placement Status,Placement Details,Package (LPA)\n";
-    targetList.forEach((s) => {
-      csv += `${s.prn},"${s.name}",${s.email},"${s.branch}",${s.cgpa || ""},${
-        s.backlogs
-      },"${s.status}","${s.placementDetails || s.organization || ""}",${s.packageLPA || ""}\n`;
-    });
+    const header =
+      "PRN,Candidate Name,Email,Branch,CGPA,Backlogs,Placement Status,Placement Details,Package (LPA)";
+    const rows = targetList.map((s) =>
+      [
+        s.prn,
+        s.name,
+        s.email,
+        s.branch,
+        s.cgpa ?? "",
+        s.backlogs ?? 0,
+        s.status,
+        s.placementDetails || s.organization || "",
+        s.packageLPA ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+    const csv = `${header}\n${rows.join("\n")}${rows.length ? "\n" : ""}`;
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -361,11 +391,14 @@ export default function StudentDirectoryPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
   const handleExportSelected = () => {
-    const selectedStudentsList = students.filter((s) => selectedIds.includes(s.id));
+    const currentById = new Map(students.map((s) => [s.id, s]));
+    const selectedStudentsList = selectedIds
+      .map((id) => currentById.get(id) || selectedStudentsCacheRef.current.get(id))
+      .filter(Boolean);
     handleExportRoster(selectedStudentsList);
   };
 
@@ -424,43 +457,24 @@ export default function StudentDirectoryPage() {
   };
 
   const handleFormSubmit = async (payload) => {
+    setActionFeedback(null);
     if (studentToEdit) {
-      // 1. Update Candidate Details
-      try {
-        await updateStudentApi(studentToEdit.id, payload);
-        setActionFeedback({
-          type: "success",
-          message: `Candidate ${payload.name} (${studentToEdit.prn}) updated successfully.`,
-        });
-        fetchStudents();
-        fetchOverview();
-      } catch (err) {
-        console.error("Backend update error:", err);
-        setActionFeedback({
-          type: "error",
-          message: err.message || `Failed to update candidate ${payload.name}.`,
-        });
-        throw err;
-      }
+      await updateStudentApi(studentToEdit.id, payload);
+      setActionFeedback({
+        type: "success",
+        message: `Candidate ${payload.name} (${studentToEdit.prn}) updated successfully.`,
+      });
+      fetchStudents();
+      fetchOverview();
     } else {
-      // 2. Create New Candidate
-      try {
-        await createStudentApi(payload);
-        setActionFeedback({
-          type: "success",
-          message: `Candidate ${payload.name} (${payload.PRN}) successfully onboarded to registry.`,
-        });
-        fetchStudents();
-        fetchOverview();
-        fetchDepartments();
-      } catch (err) {
-        console.error("Backend create error:", err);
-        setActionFeedback({
-          type: "error",
-          message: err.message || `Failed to onboard candidate ${payload.name}.`,
-        });
-        throw err;
-      }
+      await createStudentApi(payload);
+      setActionFeedback({
+        type: "success",
+        message: `Candidate ${payload.name} (${payload.PRN}) successfully onboarded to registry.`,
+      });
+      fetchStudents();
+      fetchOverview();
+      fetchDepartments();
     }
 
     setTimeout(() => setActionFeedback(null), 5000);
@@ -470,7 +484,7 @@ export default function StudentDirectoryPage() {
     <div className="flex-1 flex flex-col min-w-0 bg-[#F8FAFC]">
       <main className="console-page">
         <ConsolePageHeader title="Student directory" breadcrumbs={[{ label: "Student directory" }]} description={`Manage student records, academic credentials and placement outcomes across ${departments.length} departments.`} busy={isLoading} actions={<>
-          <ConsoleButton onClick={() => handleExportRoster()}><Download className="h-4 w-4" />Export roster</ConsoleButton>
+          <ConsoleButton onClick={() => handleExportRoster()} disabled={isLoading || !students.length}><Download className="h-4 w-4" />Export current page</ConsoleButton>
           <ConsoleButton onClick={() => setIsIngestionModalOpen(true)}><UploadCloud className="h-4 w-4" />Import CSV</ConsoleButton>
           <ConsoleButton variant="primary" onClick={handleOpenAddStudent}><UserPlus className="h-4 w-4" />Add student</ConsoleButton>
         </>} />
@@ -530,7 +544,6 @@ export default function StudentDirectoryPage() {
           total={reconciledKPIs.total}
           placed={reconciledKPIs.placed}
           unplaced={reconciledKPIs.unplaced}
-          syncStatus={syncStatus}
         />
 
         <section className="console-section p-4 space-y-4" aria-label="Student roster">
@@ -567,13 +580,27 @@ export default function StudentDirectoryPage() {
             setStatusFilter(val);
             setCurrentPage(1);
           }}
+          activeFilter={activeFilter}
+          onActiveFilterChange={(val) => {
+            setActiveFilter(val);
+            setCurrentPage(1);
+          }}
+          graduationYearFilter={graduationYearFilter}
+          onGraduationYearFilterChange={(val) => {
+            setGraduationYearFilter(val);
+            setCurrentPage(1);
+          }}
           onClearFilters={handleClearFilters}
           totalCount={reconciledKPIs.total}
           visibleCount={serverTotalCount}
         />
 
         {/* 4. Candidate Roster Data Table */}
-        <StudentRosterTable
+        {isLoading ? <p role="status" className="py-10 text-center text-sm text-gray-500">Loading students…</p> : apiError && !students.length ? null : !students.length ? <ConsoleEmptyState
+          title={searchQuery.trim() || selectedBranch !== "ALL" || cgpaFilter !== "ALL" || backlogFilter !== "ALL" || statusFilter !== "ALL" || activeFilter !== "ACTIVE" || graduationYearFilter !== "ALL" ? "No students match your filters" : "No students in the roster yet"}
+          message="Adjust the filters, import an official student CSV, or add a student."
+          actions={<><ConsoleButton onClick={handleClearFilters}>Clear filters</ConsoleButton><ConsoleButton onClick={() => setIsIngestionModalOpen(true)}>Import CSV</ConsoleButton><ConsoleButton onClick={handleOpenAddStudent}>Add student</ConsoleButton></>}
+        /> : <StudentRosterTable
           students={students}
           selectedIds={selectedIds}
           activeStudentId={activeDossierStudent?.id}
@@ -585,7 +612,7 @@ export default function StudentDirectoryPage() {
           onViewDossier={(student) => setActiveDossierStudent(student)}
           onEditStudent={handleOpenEditStudent}
           onDeleteStudent={handleOpenDeleteStudent}
-        />
+        />}
 
         </section>
 

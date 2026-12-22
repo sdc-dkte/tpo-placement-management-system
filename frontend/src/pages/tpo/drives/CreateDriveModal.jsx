@@ -19,7 +19,8 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const dialogRef = useRef(null);
   const busyRef = useRef(false);
   const quickAddBusyRef = useRef(false);
-  const { markDirty, requestClose } = useUnsavedClose(onClose, busyRef);
+  const { markDirty, requestClose: close } = useUnsavedClose(onClose, busyRef);
+  const requestClose = () => { if (!quickAddBusyRef.current) close(); };
   useDialogModal(dialogRef, isOpen);
   const companiesRef = useRef([]);
   const titleTouchedRef = useRef(false);
@@ -33,6 +34,8 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
   const [driveTitle, setDriveTitle] = useState("");
   const [packageLPA, setPackageLPA] = useState("");
   const [driveDate, setDriveDate] = useState("");
+  const [applicationDeadline, setApplicationDeadline] = useState("");
+  const [hiringProcess, setHiringProcess] = useState("");
   const [venue, setVenue] = useState(DEFAULT_VENUE);
 
   const [minCGPA, setMinCGPA] = useState("7.50");
@@ -234,6 +237,16 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
       driveDateIso = parsedDate.toISOString();
     }
 
+    const deadline = applicationDeadline ? new Date(applicationDeadline) : null;
+    if (deadline && !Number.isFinite(deadline.getTime())) {
+      setFormError("Please enter a valid application deadline.");
+      return;
+    }
+    const deadlineIso = deadline?.toISOString() || null;
+    if (deadlineIso && driveDateIso && deadlineIso > driveDateIso) {
+      setFormError("Application deadline cannot be after the drive date.");
+      return;
+    }
     busyRef.current = true;
     setIsSubmitting(true);
     try {
@@ -244,6 +257,8 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
         title: driveTitle.trim(),
         packageLPA: parsedCTC,
         driveDate: driveDateIso,
+        applicationDeadline: deadlineIso,
+        hiringProcess: hiringProcess.trim() || null,
         venue: venue.trim() || null,
         status: "UPCOMING",
         eligibility: {
@@ -257,8 +272,8 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
           graduationYears,
         },
       });
-      onDriveCreated?.(result.data);
       onClose();
+      onDriveCreated?.(result.data);
     } catch (err) {
       setFormError(err.message || "Failed to create placement drive.");
     } finally {
@@ -493,6 +508,11 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
             </div>
 
             <div>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-deadline">Application Deadline</label>
+              <input type="datetime-local" id="create-deadline" value={applicationDeadline} onChange={event => setApplicationDeadline(event.target.value)} className="console-input" />
+            </div>
+
+            <div>
               <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-venue">Venue *</label>
               <input
                 type="text"
@@ -501,6 +521,10 @@ export default function CreateDriveModal({ isOpen, onClose, onDriveCreated }) {
                 required
                 className="w-full text-xs px-3 py-2 border border-[#E5E7EB] rounded focus:border-[#111827] focus:outline-none"
               />
+            </div>
+            <div>
+              <label className="block text-gray-700 font-semibold mb-1" htmlFor="create-hiring-process">Hiring Process</label>
+              <textarea id="create-hiring-process" value={hiringProcess} onChange={event => setHiringProcess(event.target.value)} rows={3} className="w-full border rounded p-2" placeholder="Assessment and interview rounds" />
             </div>
           </div>
 
