@@ -20,6 +20,7 @@ import {
 
 import { getMyPlacementDrivesApi } from '../../api/students';
 import { DRIVE_STATUS_META, formatCTC } from '../../utils/drives';
+import { useDialogModal } from '../../hooks/useDialogModal';
 
 function formatDate(date) {
   if (!date) return 'Date to be announced';
@@ -271,16 +272,8 @@ function SummaryCard({ title, value, icon: Icon, iconClass, valueClass }) {
 }
 
 function DriveDetailsModal({ drive, onClose }) {
-  useEffect(() => {
-    if (!drive) return undefined;
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [drive, onClose]);
+  const dialogRef = useRef(null);
+  useDialogModal(dialogRef, Boolean(drive));
 
   if (!drive) return null;
 
@@ -292,21 +285,23 @@ function DriveDetailsModal({ drive, onClose }) {
     : [];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="drive-details-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="console-dialog console-form m-auto p-0 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="drive-details-title"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl"
-      >
+      <div>
         <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="drive-details-title" className="text-lg font-bold text-gray-900">
+              <h2 id="drive-details-title" tabIndex={-1} className="text-lg font-bold text-gray-900">
                 {drive.title || drive.company?.name || 'Placement Drive Details'}
               </h2>
               <DriveStatusBadge status={drive.status} />
@@ -418,7 +413,7 @@ function DriveDetailsModal({ drive, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 

@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../../context/useAuth';
+import { useDialogModal } from '../../hooks/useDialogModal';
 
 import {
   getMyStudentProfileApi,
@@ -536,7 +537,7 @@ function StudentDocumentsCard() {
         ) : documents.length > 0 ? (
           <div className="space-y-2.5">
             {documents.map((doc) => {
-              const isBusy = busyDocId === doc.id;
+              const isBusy = busyDocId !== null;
               return (
                 <div
                   key={doc.id}
@@ -627,6 +628,7 @@ function StudentDocumentsCard() {
 }
 
 function ChangePasswordModal({ isOpen, onClose }) {
+  const dialogRef = useRef(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -634,16 +636,7 @@ function ChangePasswordModal({ isOpen, onClose }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleEscape = (event) => {
-      if (event.key === 'Escape' && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [isOpen, submitting, onClose]);
+  useDialogModal(dialogRef, isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -697,23 +690,23 @@ function ChangePasswordModal({ isOpen, onClose }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
-      onClick={() => {
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="change-password-title"
+      onCancel={(event) => {
+        event.preventDefault();
         if (!submitting) onClose();
       }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !submitting) onClose();
+      }}
+      className="console-dialog console-form m-auto p-0 w-full max-w-md rounded-xl border border-gray-200 bg-white shadow-xl overflow-hidden"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="change-password-title"
-        onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-md rounded-xl border border-gray-200 bg-white shadow-xl overflow-hidden"
-      >
+      <div>
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-gray-700" />
-            <h2 id="change-password-title" className="text-base font-bold text-gray-900">
+            <h2 id="change-password-title" tabIndex={-1} className="text-base font-bold text-gray-900">
               Change Password
             </h2>
           </div>
@@ -794,7 +787,7 @@ function ChangePasswordModal({ isOpen, onClose }) {
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }
 

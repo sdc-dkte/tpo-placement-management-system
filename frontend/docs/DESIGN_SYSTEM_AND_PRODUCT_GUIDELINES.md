@@ -296,7 +296,6 @@ Use `src/components/console/ConsoleUI.jsx` and the `console-*` component styles 
 
 Do not change workflow policy or fabricate account/academic context to fill a layout. Shared styling should remain scoped to these page families so unfinished dashboard/company/analytics screens are unaffected.
 
-
 ## Console UI maintenance
 
 Drives, students, companies and analytics use `ConsolePageHeader` inside `console-page`. Use one page title, followed by the page's controls and data; avoid additional decorative introduction cards. Analytics keeps a single section-tab strip.
@@ -315,3 +314,18 @@ Drives, students, companies and analytics use `ConsolePageHeader` inside `consol
 The TPO shell uses a 288px sidebar on screens at least 1024px wide. Smaller screens use a modal navigation drawer so the workspace keeps its width. Navigation rows are at least 48px tall, with 14px labels and 20px icons; account details and sign out occupy a separate footer. The navigation area scrolls independently on short screens. Keep the gold accent on the active item and use visible keyboard focus.
 
 Within the TPO shell, shared buttons, search fields and selects use 40px desktop heights and 44px on phones. Buttons, selects and filter tabs use 14px text. Apply these through the shared console classes rather than page-specific size overrides.
+
+
+## TPO dashboard overview
+
+The dashboard is the starting point for daily placement work. Keep its sections in this order:
+
+1. **Overview:** a navy placement-progress panel alongside four white metric cards for registered students, placed students, average CTC and highest CTC in a two-by-two arrangement, with larger tabular figures and muted icons.
+2. **Operations:** recruitment schedules and department progress bars in the main column; compact workspace links and recent outreach in the side column. Workspace shortcuts support drive creation, company creation and report building.
+3. **Mobile:** stack the overview panels, keep metrics in two columns and place workspace links before the schedule. Department progress stays readable without horizontal scrolling.
+
+Use the existing console header, buttons, lifecycle badges, section borders and typography. Keep the single yellow action in the header. Workspace links stay available when data requests fail. Keep dashboard-specific styling in `dashboard/dashboard.css`, scoped to its components. Schedule tabs show server totals and at most five drives per status, ordered by date.
+
+The overview API covers all recorded academic years and active student accounts; label this scope explicitly. A year selector must not imply filtering that this endpoint does not support. Count Selected and Offer accepted students as placed, matching the backend. Show unavailable packages as a dash when there are no placements.
+
+Overview, ongoing drives, upcoming drives and outreach load independently. Display request failures with retry controls, preserve previous data on refresh failures and identify it as stale. A failed request must never appear as a successful empty response or zero count. Drive previews use pagination totals rather than treating the five loaded rows as the full count.

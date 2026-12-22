@@ -24,10 +24,25 @@ export function ConsolePageHeader({ title, description, breadcrumbs = [], action
   </header>;
 }
 
-export function ConsoleMetrics({ items, footer }) {
+function getMetricCellClasses(index, count, divided) {
+  const base = "min-w-0 px-4 py-3 sm:px-5 sm:py-4";
+  if (!divided) return base;
+  if (count === 4) {
+    const borders = [
+      "border-r border-b lg:border-b-0 border-gray-200",
+      "border-b lg:border-b-0 lg:border-r border-gray-200",
+      "border-r border-gray-200",
+      "",
+    ];
+    return `${base} ${borders[index] || ""}`;
+  }
+  return `${base} border-b sm:border-b-0 sm:border-r last:border-b-0 last:border-r-0 border-gray-200`;
+}
+
+export function ConsoleMetrics({ items, footer, divided = true }) {
   return <section aria-label="Summary" className="console-metrics">
-    <dl className={`grid ${items.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3"}`}>
-      {items.map(item => <div key={item.label} className="min-w-0 border-r border-gray-200 last:border-r-0 px-3 py-3 sm:px-5 sm:py-4">
+    <dl className={`grid ${items.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 sm:grid-cols-3"}`}>
+      {items.map((item, index) => <div key={item.label} className={getMetricCellClasses(index, items.length, divided)}>
         <dt className="text-xs font-medium text-gray-500">{item.label}</dt>
         <dd className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${item.tone === "success" ? "text-emerald-700" : "text-gray-900"}`}>{item.value}</dd>
         {item.description && <dd className="hidden sm:block mt-1 text-xs text-gray-500 leading-4">{item.description}</dd>}
@@ -80,7 +95,6 @@ export function ConsoleFilterPanel({ children, activeCount = 0 }) {
     <div id={id} className={`${open ? "grid" : "hidden"} grid-cols-1 min-[360px]:grid-cols-2 gap-2 mt-2 sm:mt-0 sm:flex sm:flex-wrap sm:items-center`}>{children}</div>
   </div>;
 }
-
 export function ConsoleEmptyState({ title, message, actions }) {
   return <div role="status" className="px-4 py-10 text-center">
     <p className="text-sm font-semibold text-gray-900">{title}</p>

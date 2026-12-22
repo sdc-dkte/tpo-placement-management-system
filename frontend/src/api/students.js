@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+
 /**
  * Fetch paginated, filtered, and searched students for TPO roster.
  * Supported query params:
@@ -71,7 +73,7 @@ async function postStudentBatchCsv(endpoint, file) {
   formData.append("file", file);
 
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`/api/v1${endpoint}`, {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -85,7 +87,9 @@ async function postStudentBatchCsv(endpoint, file) {
   }));
 
   if (!response.ok) {
-    const error = new Error(data.message || `Upload failed with status ${response.status}`);
+    const error = new Error(
+      data.message || `Upload failed with status ${response.status}`
+    );
     error.status = response.status;
     error.data = data;
     throw error;
@@ -93,6 +97,7 @@ async function postStudentBatchCsv(endpoint, file) {
 
   return data;
 }
+
 
 /**
  * Dry-run validate student CSV batch file without committing database writes.
@@ -185,11 +190,15 @@ export async function getStudentDocumentsApi(studentId) {
 
 async function openOrDownloadDocument(documentId, fileName, mode = "download") {
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`/api/v1/documents/${documentId}/download`, {
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
+
+  const response = await fetch(
+    `${API_BASE}/documents/${documentId}/download`,
+    {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }
+  );
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
@@ -251,10 +260,10 @@ export async function downloadStudentDocumentApi(documentId, fileName) {
  * View a student document in a new browser tab with authentication.
  * Matches backend: GET /api/v1/documents/:documentId/download
  */
+
 export async function viewStudentDocumentApi(documentId) {
   return openOrDownloadDocument(documentId, undefined, "view");
 }
-
 /**
  * Fetch the authenticated student's own profile.
  */
@@ -349,7 +358,7 @@ export async function uploadMyDocumentApi(file, documentType = "RESUME") {
   formData.append("documentType", normalizedType);
 
   const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch("/api/v1/documents/student", {
+  const response = await fetch(`${API_BASE}/documents/student`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -373,7 +382,6 @@ export async function uploadMyDocumentApi(file, documentType = "RESUME") {
 
   return data;
 }
-
 /**
  * Upload the authenticated student's resume.
  * Backend: POST /api/v1/documents/student
@@ -392,4 +400,3 @@ export async function changeMyPasswordApi({ currentPassword, newPassword }) {
     body: { currentPassword, newPassword },
   });
 }
-

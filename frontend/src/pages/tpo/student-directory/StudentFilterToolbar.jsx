@@ -115,7 +115,11 @@ export default function StudentFilterToolbar({
       </ConsoleFilterPanel>
       <div className="flex w-full sm:w-auto items-center justify-between gap-3">
         {hasActiveFilters && <ConsoleButton variant="quiet" onClick={onClearFilters}><RotateCcw className="h-4 w-4" />Clear filters</ConsoleButton>}
-        <p className="text-xs text-gray-500 tabular-nums">{visibleCount} matching of {totalCount} students</p>
+        <p className="text-xs text-gray-500 tabular-nums">
+          {activeFilter === "INACTIVE"
+            ? `${visibleCount} inactive matching`
+            : `${visibleCount} matching of ${totalCount} students`}
+        </p>
       </div>
     </div>
   );

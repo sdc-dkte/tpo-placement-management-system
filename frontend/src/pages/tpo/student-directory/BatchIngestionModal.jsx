@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   X,
   Info,
@@ -17,6 +17,7 @@ import {
   validateStudentBatchCsvApi,
 } from "../../../api/students";
 import { useAuth } from "../../../context/useAuth";
+import { useDialogModal } from "../../../hooks/useDialogModal";
 
 function parseCsvLine(line) {
   const fields = [];
@@ -55,16 +56,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
   const [validationPreview, setValidationPreview] = useState(null);
   const [ingestionResult, setIngestionResult] = useState(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog) return;
-    const opener = document.activeElement;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen);
 
   const requestClose = () => {
     if (busyRef.current) return;
@@ -329,7 +321,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
                 alt="DKTE Logo"
                 className="h-5 w-auto object-contain flex-shrink-0"
               />
-              <h2 id="batch-ingestion-title" className="text-[18px] font-bold text-gray-900 tracking-tight">
+              <h2 id="batch-ingestion-title" tabIndex={-1} className="text-[18px] font-bold text-gray-900 tracking-tight">
                 Import student CSV
               </h2>
             </div>
@@ -341,7 +333,7 @@ export default function BatchIngestionModal({ isOpen, onClose, onIngestionSucces
           <button
             type="button"
             onClick={requestClose}
-            disabled={isUploading}
+            disabled={isUploading || isValidating}
             aria-label="Close CSV import"
             className="w-8 h-8 rounded flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer disabled:opacity-50"
           >

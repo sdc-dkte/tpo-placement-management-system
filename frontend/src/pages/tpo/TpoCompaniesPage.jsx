@@ -213,7 +213,6 @@ export default function TpoCompaniesPage() {
         : [];
 
       const serverPagination = response?.pagination || {};
-
       const totalPages = Number(serverPagination.totalPages) || 0;
 
       // Correct invalid page after filtering.
@@ -483,6 +482,7 @@ export default function TpoCompaniesPage() {
                   key={company.id}
                   company={company}
                   onView={openCompanyDrawer}
+                  onEdit={openEditModal}
                 />
               ))}
             </div>
@@ -499,7 +499,6 @@ export default function TpoCompaniesPage() {
             </div>
           </>
         ) : !error ? (
-          /* Empty state */
           <div className="rounded-md border border-dashed border-[#CBD5E1] bg-white px-5 py-14 text-center">
             <Building2
               size={34}

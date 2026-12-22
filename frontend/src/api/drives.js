@@ -53,6 +53,9 @@ export const getAllEligibleStudentsForDriveApi = (driveId, params = {}) =>
 export const getMyDriveEligibilityApi = (driveId) =>
   apiClient(`/drives/${driveId}/eligibility/me`);
 
+export const getRecentEmailCampaignsApi = (limit = 3) =>
+  apiClient(`/email-campaigns?limit=${limit}`);
+
 export const getDriveEmailCampaignsApi = (driveId) =>
   apiClient(`/email-campaigns?driveId=${driveId}&status=DRAFT&limit=100`);
 

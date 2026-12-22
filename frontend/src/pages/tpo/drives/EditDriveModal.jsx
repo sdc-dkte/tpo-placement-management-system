@@ -82,7 +82,7 @@ export default function EditDriveModal({ driveId, onClose, onSaved }) {
       <div className="grid sm:grid-cols-2 gap-3">{[
         ["title", "Drive title", "text"], ["venue", "Venue", "text"], ["packageLPA", "CTC (₹ LPA)", "number"], ["driveDate", "Drive date and time", "datetime-local"], ["applicationDeadline", "Application deadline", "datetime-local"],
       ].map(([key, label, type]) => <label key={key}>{label}<input type={type} value={fields[key]} required={["title", "packageLPA"].includes(key)} min={type === "number" ? "0.01" : undefined} step={type === "number" ? "0.01" : undefined} onChange={e => setFields(prev => ({ ...prev, [key]: e.target.value }))} className="block border rounded p-2 w-full" /></label>)}</div>
-      <label className="block">Hiring process<textarea value={fields.hiringProcess} onChange={e => setFields(prev => ({ ...prev, hiringProcess: e.target.value }))} rows={3} className="console-input mt-1" /></label>
+      <label className="block">Hiring process<textarea value={fields.hiringProcess} onChange={e => setFields(prev => ({ ...prev, hiringProcess: e.target.value }))} rows={3} className="w-full rounded border border-gray-200 p-2 mt-1" /></label>
       <h3 className="border-t border-gray-200 pt-4 font-semibold text-gray-900">Eligibility criteria</h3>
       <div className="grid sm:grid-cols-2 gap-3">{[
         ["minimumCGPA", "Minimum CGPA", 10], ["maximumBacklogs", "Maximum backlogs", 100], ["minimumTenth", "Minimum 10th %", 100], ["minimumTwelfth", "Minimum 12th % (blank: no cutoff)", 100], ["minimumDiplomaPercentage", "Minimum diploma % (blank: no cutoff)", 100],

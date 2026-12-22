@@ -35,3 +35,7 @@ docs/BACKEND_TEAM_REQUIREMENTS.md
 docs/BACKEND_TEAM_REQUIREMENTS.pdf
 docs/PLACEMENT_DRIVE_WORKFLOW_REVIEW.md
 docs/screenshots/req*.png
+
+# Generated local verification evidence and internal task briefs
+/output/
+/docs/*_Task_Brief*.pdf

@@ -39,7 +39,7 @@ export default function TpoDrivesPage() {
   const [feedback, setFeedback] = useState("");
   const [selectionDrives, setSelectionDrives] = useState([]);
   const [loadingSelectionDrives, setLoadingSelectionDrives] = useState(false);
-  const requests = useRef({ revision: 0 }).current;
+  const requests = useRef({ revision: 0, summaryRevision: 0 }).current;
   const selectionRequests = useRef({ revision: 0 }).current;
   const showCreate = searchParams.get("create") === "1";
 
@@ -52,34 +52,52 @@ export default function TpoDrivesPage() {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 300);
+    const trimmed = searchInput.trim();
+    const timer = setTimeout(() => {
+      setSearch(prev => {
+        if (prev !== trimmed) setPage(1);
+        return trimmed;
+      });
+    }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  const loadSummary = useCallback(async () => {
+    const version = ++requests.summaryRevision;
+    const responses = await Promise.allSettled([
+      getDashboardOverviewApi(),
+      ...["ALL", "ONGOING", "UPCOMING", "COMPLETED", "CANCELLED"].map(status => getDrivesApi({ status, limit: 1 })),
+    ]);
+    if (version !== requests.summaryRevision) return;
+    const [overview, ...totals] = responses;
+    setPlacedStudents(overview.status === "fulfilled" ? overview.value.data?.placedStudents ?? null : null);
+    setCounts(Object.fromEntries(["total", "ongoing", "upcoming", "completed", "cancelled"].map((key, i) => [key, totals[i].status === "fulfilled" ? totals[i].value.pagination?.total : null])));
+  }, [requests]);
 
   const loadDrives = useCallback(async () => {
     const version = ++requests.revision;
     setLoading(true);
     setError("");
-    const responses = await Promise.allSettled([
-      getDrivePageApi({ page, limit: PAGE_SIZE, search, status: activeTab, ctcRange, sortBy: "driveDate", sortOrder }),
-      getDashboardOverviewApi(),
-      ...["ALL", "ONGOING", "UPCOMING", "COMPLETED", "CANCELLED"].map(status => getDrivesApi({ status, limit: 1 })),
-    ]);
-    if (version !== requests.revision) return;
-    const [list, overview, ...totals] = responses;
-    setPlacedStudents(overview.status === "fulfilled" ? overview.value.data?.placedStudents ?? null : null);
-    setCounts(Object.fromEntries(["total", "ongoing", "upcoming", "completed", "cancelled"].map((key, i) => [key, totals[i].status === "fulfilled" ? totals[i].value.pagination?.total : null])));
-    if (list.status === "fulfilled") {
-      const result = list.value;
+    try {
+      const result = await getDrivePageApi({ page, limit: PAGE_SIZE, search, status: activeTab, ctcRange, sortBy: "driveDate", sortOrder });
+      if (version !== requests.revision) return;
       const totalPages = result.pagination?.totalPages || 0;
       if (page > Math.max(1, totalPages)) { setPage(Math.max(1, totalPages)); return; }
       setDrives(result.data || []);
       setPagination(result.pagination || { total: 0, totalPages: 0 });
-    } else {
-      setError(list.reason.message || "Unable to load recruitment drives.");
+    } catch (err) {
+      if (version !== requests.revision) return;
+      setError(err.message || "Unable to load recruitment drives.");
     }
-    setLoading(false);
+    if (version === requests.revision) setLoading(false);
   }, [page, search, activeTab, ctcRange, sortOrder, requests]);
+
+  const refreshAll = useCallback(() => Promise.all([loadSummary(), loadDrives()]), [loadSummary, loadDrives]);
+
+  useEffect(() => {
+    loadSummary();
+    return () => { requests.summaryRevision++; };
+  }, [loadSummary, requests]);
 
   useEffect(() => {
     loadDrives();
@@ -115,7 +133,7 @@ export default function TpoDrivesPage() {
       { label: "Upcoming", value: counts.upcoming ?? "—", description: "Scheduled recruitment" },
       { label: "Completed", value: counts.completed ?? "—", description: "Concluded recruitment" },
     ]} footer={placedStudents == null ? "Placed-student total unavailable; refresh to retry." : `${placedStudents} placed students across all drives`} />
-    {error && <div role="alert" className="console-section border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"><span>{error}</span><ConsoleButton onClick={loadDrives}>Retry</ConsoleButton></div>}
+    {error && <div role="alert" className="console-section border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"><span>{error}</span><ConsoleButton onClick={refreshAll}>Retry</ConsoleButton></div>}
     {feedback && <p role="status" className="console-section border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{feedback}</p>}
     <section className="console-section p-4 space-y-4" aria-label="Recruitment drives">
       <ConsoleFilterTabs label="Filter drives by status" items={STATUS_TABS.map(tab => ({ ...tab, count: counts[tab.countKey] ?? undefined }))} value={activeTab} onChange={value => { setActiveTab(value); setPage(1); }} />
@@ -130,7 +148,7 @@ export default function TpoDrivesPage() {
           </select>
           {hasFilters && <ConsoleButton onClick={clearFilters}>Clear filters</ConsoleButton>}
           <ConsoleButton onClick={() => { setSortOrder(value => value === "asc" ? "desc" : "asc"); setPage(1); }}><ArrowUpDown className="h-4 w-4" />Date: {sortOrder === "asc" ? "earliest" : "latest"}</ConsoleButton>
-          <ConsoleButton onClick={loadDrives} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</ConsoleButton>
+          <ConsoleButton onClick={refreshAll} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</ConsoleButton>
         </div>
       </div>
       {loading ? <p role="status" className="py-12 text-center text-sm text-gray-500">Loading recruitment drives…</p> : error ? null : drives.length === 0 ? <ConsoleEmptyState title={hasFilters ? "No drives match your filters" : "No recruitment drives yet"} message={hasFilters ? "Clear the filters or try another company or role." : "Post a drive to set its schedule, eligibility and candidate roster."} actions={hasFilters ? <ConsoleButton onClick={clearFilters}>Clear filters</ConsoleButton> : <ConsoleButton onClick={() => setShowCreate(true)}>Post new drive</ConsoleButton>} /> : <>
@@ -150,8 +168,8 @@ export default function TpoDrivesPage() {
         <Pagination currentPage={page} totalPages={pagination.totalPages} totalItems={pagination.total} pageSize={PAGE_SIZE} recordLabel="drives" onPageChange={setPage} />
       </>}
     </section>
-    {showCreate && <CreateDriveModal isOpen onClose={() => setShowCreate(false)} onDriveCreated={drive => { if (drive?.id) navigate(`/drives/${drive.id}`); else { clearFilters(); loadDrives(); } }} />}
-    {editingDriveId !== null && <EditDriveModal driveId={editingDriveId} onClose={() => setEditingDriveId(null)} onSaved={async () => { setFeedback("Drive changes saved."); await loadDrives(); }} />}
-    {showSelections && <BulkPrnPasteModal isOpen onClose={() => setShowSelections(false)} drives={selectionDrives} onSaved={loadDrives} />}
+    {showCreate && <CreateDriveModal isOpen onClose={() => setShowCreate(false)} onDriveCreated={drive => { if (drive?.id) navigate(`/drives/${drive.id}`); else { clearFilters(); refreshAll(); } }} />}
+    {editingDriveId !== null && <EditDriveModal driveId={editingDriveId} onClose={() => setEditingDriveId(null)} onSaved={async () => { setFeedback("Drive changes saved."); await refreshAll(); }} />}
+    {showSelections && <BulkPrnPasteModal isOpen onClose={() => setShowSelections(false)} drives={selectionDrives} onSaved={refreshAll} />}
   </main>;
 }
