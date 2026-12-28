@@ -17,7 +17,10 @@ const createDrive = async (req, res) => {
             });
         }
 
-        const drive = await driveService.createPlacementDrive(req.body);
+        const drive = await driveService.createPlacementDrive(
+            req.body,
+            req.user.id
+        );
 
         return res.status(201).json({
             success: true,
@@ -113,7 +116,12 @@ const getDriveById = async (req, res) => {
 const updateDrive = async (req, res) => {
     try {
         const driveId = req.params.driveId || req.params.id;
-        const updated = await driveService.updatePlacementDrive(driveId, req.body);
+        const updated = await driveService.updatePlacementDrive(
+            driveId,
+            req.body,
+            req.user.id,
+            req.ip
+        );
 
         return res.status(200).json({
             success: true,
@@ -146,7 +154,12 @@ const updateDriveStatus = async (req, res) => {
             });
         }
 
-        const result = await driveService.updatePlacementDriveStatus(driveId, status);
+        const result = await driveService.updatePlacementDriveStatus(
+            driveId,
+            status,
+            req.user.id,
+            req.ip
+        );
 
         return res.status(200).json({
             success: true,

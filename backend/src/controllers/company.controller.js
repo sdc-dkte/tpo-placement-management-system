@@ -1,4 +1,5 @@
 const prisma = require("../prismaClient");
+const { createAuditLog } = require("../services/auditLog.service");
 
 // 1. Get all companies, with optional search and pagination
 
@@ -159,17 +160,45 @@ const createCompany = async (req, res) => {
 
     const cleanName = name.trim();
 
-    const company = await prisma.company.create({
-      data: {
-        name: cleanName,
-        website: cleanWebsite,
-        description:
-          typeof description === "string" && description.trim()
-            ? description.trim()
-            : null,
-        isActive: isActive ?? true,
-      },
+    const company = await prisma.$transaction(async (tx) => {
+      // 1. Create the company
+      const createdCompany = await tx.company.create({
+        data: {
+          name: cleanName,
+          website: cleanWebsite,
+          description:
+            typeof description === "string" && description.trim()
+              ? description.trim()
+              : null,
+          isActive: isActive ?? true,
+        },
+      });
+
+      // 2. Record the audit log
+      await createAuditLog(
+        {
+          userId: req.user.id,
+          action: "CREATE",
+          entity: "Company",
+          entityId: createdCompany.id,
+          description: `Created company: ${createdCompany.name}`,
+          newData: {
+            name: createdCompany.name,
+            website: createdCompany.website,
+            description: createdCompany.description,
+            isActive: createdCompany.isActive,
+          },
+          ipAddress: req.ip,
+        },
+        tx
+      );
+
+      // 3. Return the created company
+      return createdCompany;
     });
+
+
+
 
     return res.status(201).json({
       success: true,
@@ -236,7 +265,7 @@ const getCompanyById = async (req, res) => {
   }
 };
 
-// 4. Update only the fields provided in the request
+// 4. Update company and record audit log
 const updateCompany = async (req, res) => {
   try {
     const companyId = Number(req.params.companyId);
@@ -251,6 +280,7 @@ const updateCompany = async (req, res) => {
     const { name, website, description, isActive } = req.body;
     const data = {};
 
+    // Validate company name
     if (name !== undefined) {
       if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
@@ -261,6 +291,7 @@ const updateCompany = async (req, res) => {
       data.name = name.trim();
     }
 
+    // Validate website
     if (website !== undefined) {
       if (website !== null && typeof website !== "string") {
         return res.status(400).json({
@@ -274,6 +305,7 @@ const updateCompany = async (req, res) => {
       if (cleanWebsite) {
         try {
           const parsedUrl = new URL(cleanWebsite);
+
           if (!["http:", "https:"].includes(parsedUrl.protocol)) {
             throw new Error("Invalid protocol");
           }
@@ -283,12 +315,14 @@ const updateCompany = async (req, res) => {
             message: "Website must be a valid HTTP or HTTPS URL.",
           });
         }
+
         data.website = cleanWebsite;
       } else {
         data.website = null;
       }
     }
 
+    // Validate description
     if (description !== undefined) {
       if (description !== null && typeof description !== "string") {
         return res.status(400).json({
@@ -296,12 +330,14 @@ const updateCompany = async (req, res) => {
           message: "Description must be a string or null.",
         });
       }
+
       data.description =
         typeof description === "string" && description.trim()
           ? description.trim()
           : null;
     }
 
+    // Validate active status
     if (isActive !== undefined) {
       if (typeof isActive !== "boolean") {
         return res.status(400).json({
@@ -309,9 +345,11 @@ const updateCompany = async (req, res) => {
           message: "isActive must be true or false.",
         });
       }
+
       data.isActive = isActive;
     }
 
+    // Ensure at least one field is provided
     if (Object.keys(data).length === 0) {
       return res.status(400).json({
         success: false,
@@ -319,9 +357,56 @@ const updateCompany = async (req, res) => {
       });
     }
 
-    const company = await prisma.company.update({
-      where: { id: companyId },
-      data,
+    // Update company and create audit log atomically
+    const company = await prisma.$transaction(async (tx) => {
+
+      // 1. Fetch existing company details
+      const existingCompany = await tx.company.findUnique({
+        where: { id: companyId },
+      });
+
+      if (!existingCompany) {
+        const error = new Error("Company not found.");
+        error.code = "P2025";
+        throw error;
+      }
+
+      // 2. Update company
+      const updatedCompany = await tx.company.update({
+        where: { id: companyId },
+        data,
+      });
+
+      // 3. Record audit log
+      await createAuditLog(
+        {
+          userId: req.user.id,
+          action: "UPDATE",
+          entity: "Company",
+          entityId: updatedCompany.id,
+          description: `Updated company: ${updatedCompany.name}`,
+
+          oldData: {
+            name: existingCompany.name,
+            website: existingCompany.website,
+            description: existingCompany.description,
+            isActive: existingCompany.isActive,
+          },
+
+          newData: {
+            name: updatedCompany.name,
+            website: updatedCompany.website,
+            description: updatedCompany.description,
+            isActive: updatedCompany.isActive,
+          },
+
+          ipAddress: req.ip,
+        },
+        tx
+      );
+
+      // 4. Return updated company
+      return updatedCompany;
     });
 
     return res.status(200).json({
@@ -329,6 +414,7 @@ const updateCompany = async (req, res) => {
       message: "Company updated successfully.",
       data: company,
     });
+
   } catch (error) {
     if (error.code === "P2025") {
       return res.status(404).json({
@@ -345,12 +431,14 @@ const updateCompany = async (req, res) => {
     }
 
     console.error("Update company error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to update company.",
     });
   }
 };
+
 
 //
 const getCompanyPlacements = async (req, res) => {

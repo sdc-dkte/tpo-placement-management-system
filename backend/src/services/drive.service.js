@@ -1,4 +1,5 @@
 const prisma = require("../prismaClient");
+const { createAuditLog } = require("./auditLog.service");
 
 const VALID_DRIVE_STATUSES = ["UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"];
 
@@ -118,7 +119,12 @@ const validateEligibilityCriteria = (eligibility) => {
 /**
  * Creates a new placement drive along with its eligibility criteria atomically.
  */
-const createPlacementDrive = async (payload) => {
+
+/**
+ * Creates a new placement drive along with its eligibility criteria
+ * and audit log atomically.
+ */
+const createPlacementDrive = async (payload, userId) => {
     const {
         companyId,
         jobRoleId,
@@ -136,6 +142,7 @@ const createPlacementDrive = async (payload) => {
     const company = await prisma.company.findUnique({
         where: { id: Number(companyId) },
     });
+
     if (!company) {
         const error = new Error(`Company with ID ${companyId} was not found.`);
         error.statusCode = 404;
@@ -146,13 +153,14 @@ const createPlacementDrive = async (payload) => {
     const jobRole = await prisma.jobRole.findUnique({
         where: { id: Number(jobRoleId) },
     });
+
     if (!jobRole) {
         const error = new Error(`Job role with ID ${jobRoleId} was not found.`);
         error.statusCode = 404;
         throw error;
     }
 
-    // 3. Business rule: Job role must belong to the specified Company
+    // 3. Job role must belong to the specified Company
     if (jobRole.companyId !== Number(companyId)) {
         const error = new Error(
             `Job role "${jobRole.title}" does not belong to company "${company.name}".`
@@ -163,6 +171,7 @@ const createPlacementDrive = async (payload) => {
 
     // 4. Validate Status
     const driveStatus = String(status).toUpperCase();
+
     if (!VALID_DRIVE_STATUSES.includes(driveStatus)) {
         const error = new Error(
             `Invalid status "${status}". Allowed values: ${VALID_DRIVE_STATUSES.join(", ")}.`
@@ -177,8 +186,11 @@ const createPlacementDrive = async (payload) => {
 
     if (driveDate) {
         parsedDriveDate = new Date(driveDate);
+
         if (Number.isNaN(parsedDriveDate.getTime())) {
-            const error = new Error("Invalid driveDate format. Must be an ISO date string.");
+            const error = new Error(
+                "Invalid driveDate format. Must be an ISO date string."
+            );
             error.statusCode = 400;
             throw error;
         }
@@ -186,6 +198,7 @@ const createPlacementDrive = async (payload) => {
 
     if (applicationDeadline) {
         parsedDeadline = new Date(applicationDeadline);
+
         if (Number.isNaN(parsedDeadline.getTime())) {
             const error = new Error(
                 "Invalid applicationDeadline format. Must be an ISO date string."
@@ -205,26 +218,38 @@ const createPlacementDrive = async (payload) => {
 
     // 6. Validate Package
     const parsedPackage = Number(packageLPA);
+
     if (Number.isNaN(parsedPackage) || parsedPackage <= 0) {
         const error = new Error("packageLPA must be a positive number.");
         error.statusCode = 400;
         throw error;
     }
 
-    // Validate eligibility criteria before database operations
+    // Validate eligibility criteria
     if (eligibility !== undefined) {
         validateEligibilityCriteria(eligibility);
     }
 
     // 7. Validate departments if specified
-    if (eligibility && Array.isArray(eligibility.departmentIds) && eligibility.departmentIds.length > 0) {
+    if (
+        eligibility &&
+        Array.isArray(eligibility.departmentIds) &&
+        eligibility.departmentIds.length > 0
+    ) {
         const existingDepartments = await prisma.department.findMany({
-            where: { id: { in: eligibility.departmentIds.map((id) => Number(id)) } },
+            where: {
+                id: {
+                    in: eligibility.departmentIds.map((id) => Number(id)),
+                },
+            },
             select: { id: true },
         });
 
         const foundIds = new Set(existingDepartments.map((d) => d.id));
-        const invalidIds = eligibility.departmentIds.filter((id) => !foundIds.has(Number(id)));
+
+        const invalidIds = eligibility.departmentIds.filter(
+            (id) => !foundIds.has(Number(id))
+        );
 
         if (invalidIds.length > 0) {
             const error = new Error(
@@ -237,6 +262,8 @@ const createPlacementDrive = async (payload) => {
 
     // 8. Execute transactional creation
     return await prisma.$transaction(async (tx) => {
+
+        // Create Placement Drive
         const createdDrive = await tx.placementDrive.create({
             data: {
                 companyId: Number(companyId),
@@ -251,40 +278,68 @@ const createPlacementDrive = async (payload) => {
             },
         });
 
-        // Create Eligibility Criteria & Junctions if provided
+        // 9. Create Eligibility Criteria and Junctions
         if (eligibility) {
             await tx.eligibilityCriteria.create({
                 data: {
                     driveId: createdDrive.id,
-                    minimumCGPA: eligibility.minimumCGPA !== undefined ? Number(eligibility.minimumCGPA) : 0,
-                    minimumTenth: eligibility.minimumTenth !== undefined ? Number(eligibility.minimumTenth) : 0,
-                    minimumTwelfth: eligibility.minimumTwelfth !== undefined && eligibility.minimumTwelfth !== null
-                        ? Number(eligibility.minimumTwelfth)
-                        : null,
-                    minimumDiplomaPercentage: eligibility.minimumDiplomaPercentage !== undefined && eligibility.minimumDiplomaPercentage !== null
-                        ? Number(eligibility.minimumDiplomaPercentage)
-                        : null,
-                    maximumBacklogs: eligibility.maximumBacklogs !== undefined ? Number(eligibility.maximumBacklogs) : 0,
-                    allowPreviousPlacement: Boolean(eligibility.allowPreviousPlacement),
+                    minimumCGPA:
+                        eligibility.minimumCGPA !== undefined
+                            ? Number(eligibility.minimumCGPA)
+                            : 0,
+
+                    minimumTenth:
+                        eligibility.minimumTenth !== undefined
+                            ? Number(eligibility.minimumTenth)
+                            : 0,
+
+                    minimumTwelfth:
+                        eligibility.minimumTwelfth !== undefined &&
+                            eligibility.minimumTwelfth !== null
+                            ? Number(eligibility.minimumTwelfth)
+                            : null,
+
+                    minimumDiplomaPercentage:
+                        eligibility.minimumDiplomaPercentage !== undefined &&
+                            eligibility.minimumDiplomaPercentage !== null
+                            ? Number(eligibility.minimumDiplomaPercentage)
+                            : null,
+
+                    maximumBacklogs:
+                        eligibility.maximumBacklogs !== undefined
+                            ? Number(eligibility.maximumBacklogs)
+                            : 0,
+
+                    allowPreviousPlacement: Boolean(
+                        eligibility.allowPreviousPlacement
+                    ),
                 },
             });
 
-            if (Array.isArray(eligibility.departmentIds) && eligibility.departmentIds.length > 0) {
+            if (
+                Array.isArray(eligibility.departmentIds) &&
+                eligibility.departmentIds.length > 0
+            ) {
                 const branchData = eligibility.departmentIds.map((deptId) => ({
                     driveId: createdDrive.id,
                     departmentId: Number(deptId),
                 }));
+
                 await tx.driveEligibleBranch.createMany({
                     data: branchData,
                     skipDuplicates: true,
                 });
             }
 
-            if (Array.isArray(eligibility.graduationYears) && eligibility.graduationYears.length > 0) {
+            if (
+                Array.isArray(eligibility.graduationYears) &&
+                eligibility.graduationYears.length > 0
+            ) {
                 const yearData = eligibility.graduationYears.map((yr) => ({
                     driveId: createdDrive.id,
                     graduationYear: Number(yr),
                 }));
+
                 await tx.driveEligibleYear.createMany({
                     data: yearData,
                     skipDuplicates: true,
@@ -292,21 +347,70 @@ const createPlacementDrive = async (payload) => {
             }
         }
 
-        // Return newly created drive with its relations
-        return await tx.placementDrive.findUnique({
+        // 10. Fetch created Drive with relations
+        const drive = await tx.placementDrive.findUnique({
             where: { id: createdDrive.id },
             include: {
-                company: { select: { id: true, name: true, website: true, description: true } },
-                jobRole: { select: { id: true, title: true, description: true, domain: true } },
+                company: {
+                    select: {
+                        id: true,
+                        name: true,
+                        website: true,
+                        description: true,
+                    },
+                },
+                jobRole: {
+                    select: {
+                        id: true,
+                        title: true,
+                        description: true,
+                        domain: true,
+                    },
+                },
                 eligibilityCriteria: true,
                 eligibleBranches: {
-                    include: { department: { select: { id: true, name: true, code: true } } },
+                    include: {
+                        department: {
+                            select: {
+                                id: true,
+                                name: true,
+                                code: true,
+                            },
+                        },
+                    },
                 },
                 eligibleYears: {
                     select: { graduationYear: true },
                 },
             },
         });
+
+        // 11. Record Audit Log
+        await createAuditLog(
+            {
+                userId,
+                action: "CREATE",
+                entity: "PlacementDrive",
+                entityId: drive.id,
+                description: `Created placement drive: ${drive.title}`,
+
+                newData: {
+                    title: drive.title,
+                    companyId: drive.companyId,
+                    jobRoleId: drive.jobRoleId,
+                    packageLPA: drive.packageLPA,
+                    driveDate: drive.driveDate,
+                    applicationDeadline: drive.applicationDeadline,
+                    status: drive.status,
+                    venue: drive.venue,
+                    hiringProcess: drive.hiringProcess,
+                },
+            },
+            tx
+        );
+
+        // 12. Return created Drive
+        return drive;
     });
 };
 
@@ -602,7 +706,7 @@ const getPlacementDriveById = async (driveId) => {
 /**
  * Updates a placement drive and its eligibility settings.
  */
-const updatePlacementDrive = async (driveId, payload) => {
+const updatePlacementDrive = async (driveId, payload, userId, ipAddress) => {
     const existing = await prisma.placementDrive.findUnique({
         where: { id: Number(driveId) },
         include: { eligibilityCriteria: true },
@@ -823,25 +927,71 @@ const updatePlacementDrive = async (driveId, payload) => {
             }
         }
 
-        return await tx.placementDrive.findUnique({
+
+        const updatedDrive = await tx.placementDrive.findUnique({
             where: { id: updated.id },
             include: {
                 company: { select: { id: true, name: true } },
                 jobRole: { select: { id: true, title: true } },
                 eligibilityCriteria: true,
                 eligibleBranches: {
-                    include: { department: { select: { id: true, name: true, code: true } } },
+                    include: {
+                        department: {
+                            select: { id: true, name: true, code: true },
+                        },
+                    },
                 },
-                eligibleYears: { select: { graduationYear: true } },
+                eligibleYears: {
+                    select: { graduationYear: true },
+                },
             },
         });
+
+        await createAuditLog(
+            {
+                userId,
+                action: "UPDATE",
+                entity: "PlacementDrive",
+                entityId: updatedDrive.id,
+                description: `Updated placement drive: ${updatedDrive.title}`,
+                oldData: {
+                    title: existing.title,
+                    packageLPA: existing.packageLPA,
+                    driveDate: existing.driveDate,
+                    applicationDeadline: existing.applicationDeadline,
+                    venue: existing.venue,
+                    hiringProcess: existing.hiringProcess,
+                    companyId: existing.companyId,
+                    jobRoleId: existing.jobRoleId,
+                    eligibilityCriteria: existing.eligibilityCriteria,
+                },
+                newData: {
+                    title: updatedDrive.title,
+                    packageLPA: updatedDrive.packageLPA,
+                    driveDate: updatedDrive.driveDate,
+                    applicationDeadline: updatedDrive.applicationDeadline,
+                    venue: updatedDrive.venue,
+                    hiringProcess: updatedDrive.hiringProcess,
+                    companyId: updatedDrive.companyId,
+                    jobRoleId: updatedDrive.jobRoleId,
+                    eligibilityCriteria: updatedDrive.eligibilityCriteria,
+                    eligibleBranches: updatedDrive.eligibleBranches,
+                    eligibleYears: updatedDrive.eligibleYears,
+                },
+                ipAddress,
+            },
+            tx
+        );
+
+        return updatedDrive;
+
     });
 };
 
 /**
  * Updates drive status with lifecycle validation.
  */
-const updatePlacementDriveStatus = async (driveId, newStatus) => {
+const updatePlacementDriveStatus = async (driveId, newStatus, userId, ipAddress) => {
     const drive = await prisma.placementDrive.findUnique({
         where: { id: Number(driveId) },
         select: { id: true, status: true },
@@ -910,7 +1060,59 @@ const updatePlacementDriveStatus = async (driveId, newStatus) => {
         },
     });
 
-    return updated;
+    return await prisma.$transaction(async (tx) => {
+        // Update only if the status is still the original status.
+        const result = await tx.placementDrive.updateMany({
+            where: {
+                id: Number(driveId),
+                status: drive.status,
+            },
+            data: {
+                status: targetStatus,
+            },
+        });
+
+        // Protect against concurrent status changes.
+        if (result.count === 0) {
+            const error = new Error(
+                "Drive status changed concurrently. Please refresh and try again."
+            );
+            error.statusCode = 409;
+            throw error;
+        }
+
+        // Fetch the updated drive.
+        const updated = await tx.placementDrive.findUnique({
+            where: { id: Number(driveId) },
+            select: {
+                id: true,
+                title: true,
+                status: true,
+                updatedAt: true,
+            },
+        });
+
+        // Record the status transition.
+        await createAuditLog(
+            {
+                userId,
+                action: "UPDATE",
+                entity: "PlacementDrive",
+                entityId: updated.id,
+                description: `Changed drive status from ${drive.status} to ${targetStatus}: ${updated.title}`,
+                oldData: {
+                    status: drive.status,
+                },
+                newData: {
+                    status: updated.status,
+                },
+                ipAddress,
+            },
+            tx
+        );
+
+        return updated;
+    });
 
 };
 
