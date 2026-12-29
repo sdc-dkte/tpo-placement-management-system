@@ -1,4 +1,5 @@
 const prisma = require("../prismaClient");
+const { createAuditLog } = require("../services/auditLog.service");
 const fs = require("fs/promises");
 
 const {
@@ -173,23 +174,41 @@ const uploadDocument = async (req, res) => {
         // Upload document to Cloudinary.
         cloudinaryUpload = await uploadDocumentToCloudinary(req.file);
 
-        // Save Cloudinary metadata in PostgreSQL.
-        const document = await prisma.studentDocument.create({
-            data: {
-                studentId: student.id,
-                uploadedByUserId: req.user.id,
-                documentType,
-                fileName: req.file.originalname,
-                fileUrl: null,
-                storageProvider: "CLOUDINARY",
-                cloudinaryPublicId: cloudinaryUpload.publicId,
-                cloudinaryAssetId: cloudinaryUpload.assetId,
-                cloudinaryResourceType: cloudinaryUpload.resourceType,
-                cloudinaryDeliveryType: cloudinaryUpload.deliveryType,
-                fileFormat: cloudinaryUpload.format || null,
-            },
-        });
+        // Save document metadata and audit log atomically.
+        const document = await prisma.$transaction(async (tx) => {
+            const createdDocument = await tx.studentDocument.create({
+                data: {
+                    studentId: student.id,
+                    uploadedByUserId: req.user.id,
+                    documentType,
+                    fileName: req.file.originalname,
+                    fileUrl: null,
+                    storageProvider: "CLOUDINARY",
+                    cloudinaryPublicId: cloudinaryUpload.publicId,
+                    cloudinaryAssetId: cloudinaryUpload.assetId,
+                    cloudinaryResourceType: cloudinaryUpload.resourceType,
+                    cloudinaryDeliveryType: cloudinaryUpload.deliveryType,
+                    fileFormat: cloudinaryUpload.format || null,
+                },
+            });
 
+            await createAuditLog({
+                userId: req.user.id,
+                action: "CREATE",
+                entity: "StudentDocument",
+                entityId: createdDocument.id,
+                description: `Uploaded ${documentType} document`,
+                newData: {
+                    studentId: student.id,
+                    documentType,
+                    fileName: req.file.originalname,
+                    storageProvider: "CLOUDINARY",
+                },
+                ipAddress: req.ip,
+            }, tx);
+
+            return createdDocument;
+        });
         return res.status(201).json({
             success: true,
             message: "Document uploaded successfully.",
@@ -283,10 +302,25 @@ const deleteDocument = async (req, res) => {
                     );
                 }
 
-                await prisma.studentDocument.delete({
-                    where: {
-                        id: document.id,
-                    },
+                await prisma.$transaction(async (tx) => {
+                    await tx.studentDocument.delete({
+                        where: { id: document.id },
+                    });
+
+                    await createAuditLog({
+                        userId: req.user.id,
+                        action: "DELETE",
+                        entity: "StudentDocument",
+                        entityId: document.id,
+                        description: `Deleted ${document.documentType} document`,
+                        oldData: {
+                            studentId: document.studentId,
+                            documentType: document.documentType,
+                            fileName: document.fileName,
+                            storageProvider: document.storageProvider,
+                        },
+                        ipAddress: req.ip,
+                    }, tx);
                 });
 
                 return res.status(200).json({
@@ -313,10 +347,27 @@ const deleteDocument = async (req, res) => {
             );
 
             try {
-                await prisma.studentDocument.delete({
-                    where: {
-                        id: document.id,
-                    },
+                await prisma.$transaction(async (tx) => {
+                    await tx.studentDocument.delete({
+                        where: {
+                            id: document.id,
+                        },
+                    });
+
+                    await createAuditLog({
+                        userId: req.user.id,
+                        action: "DELETE",
+                        entity: "StudentDocument",
+                        entityId: document.id,
+                        description: `Deleted ${document.documentType} document`,
+                        oldData: {
+                            studentId: document.studentId,
+                            documentType: document.documentType,
+                            fileName: document.fileName,
+                            storageProvider: document.storageProvider,
+                        },
+                        ipAddress: req.ip,
+                    }, tx);
                 });
             } catch (error) {
                 let currentDocument;

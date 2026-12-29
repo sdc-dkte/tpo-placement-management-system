@@ -20,6 +20,7 @@ const { recoverStagedDocumentFiles } = require("../src/utils/documentFiles");
 const { listenAfterRecovery } = require("../src/utils/serverStartup");
 
 const state = {
+    auditLogs: [],
     createError: null,
     deleteError: null,
     document: null,
@@ -146,6 +147,22 @@ const prisma = {
             }
         },
     },
+
+    auditLog: {
+        create: async ({ data }) => {
+            const auditLog = {
+                id: state.auditLogs.length + 1,
+                ...data,
+            };
+
+            state.auditLogs.push(auditLog);
+            return auditLog;
+        },
+    },
+};
+
+prisma.$transaction = async (callback) => {
+    return callback(prisma);
 };
 
 /* -------------------------------------------------------------------------- */
