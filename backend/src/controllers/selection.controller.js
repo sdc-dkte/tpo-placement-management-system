@@ -5,6 +5,8 @@ const {
   evaluateStudentEligibility
 } = require("../services/eligibility.service");
 
+const { createAuditLog } = require("../services/auditLog.service");
+
 // V1 is a direct-selection workflow: the TPO verifies the outcome outside the portal and records it here.
 // Nothing in this file reads or writes DriveParticipation or PlacementStatusHistory.
 
@@ -222,6 +224,8 @@ async function createSelection(req, res) {
         studentId,
         driveId,
         packageLPA,
+        userId: req.user.id,
+        ipAddress: req.ip,
       })
     );
 
@@ -473,6 +477,8 @@ async function bulkCreateSelections(req, res) {
             studentId: student.id,
             driveId,
             packageLPA,
+            userId: req.user.id,
+            ipAddress: req.ip,
           })
         );
 
@@ -709,13 +715,13 @@ async function previewSelections(req, res) {
     const studentIds = students.map(student => student.id);
     const activeExceptions = studentIds.length
       ? await prisma.driveEligibilityException.findMany({
-          where: {
-            driveId,
-            studentId: { in: studentIds },
-            isActive: true,
-          },
-          select: { studentId: true },
-        })
+        where: {
+          driveId,
+          studentId: { in: studentIds },
+          isActive: true,
+        },
+        select: { studentId: true },
+      })
       : [];
     const exceptionStudentIds = new Set(
       activeExceptions.map(exception => exception.studentId)
@@ -1698,6 +1704,34 @@ async function correctSelection(req, res) {
       const updated = await tx.studentSelection.findUnique({
         where: { id: selectionId },
       });
+
+      if (action === "VOID") {
+        await createAuditLog({
+          userId: req.user.id,
+          action: "REVOKE",
+          entity: "StudentSelection",
+          entityId: selectionId,
+          description: `Revoked student selection ${selectionId}`,
+          oldData: {
+            studentId: current.studentId,
+            driveId: current.driveId,
+            status: current.status,
+            packageLPA: current.packageLPA,
+            isVoided: current.isVoided,
+          },
+          newData: {
+            studentId: updated.studentId,
+            driveId: updated.driveId,
+            status: updated.status,
+            packageLPA: updated.packageLPA,
+            isVoided: updated.isVoided,
+            reasonCode,
+            reasonDetails:
+              reasonCode === "OTHER" ? reasonDetails.trim() : null,
+          },
+          ipAddress: req.ip,
+        }, tx);
+      }
 
       return { data: updated };
     });

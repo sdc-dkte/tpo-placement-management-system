@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const { readImportFile } = require("../utils/academicImportFile");
 const prisma = require("../prismaClient");
+const { createAuditLog } = require("../services/auditLog.service");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -600,6 +601,28 @@ const importStudents = async (req, res) => {
             throw new Error(
                 "Import batch lease was lost before completion."
             );
+        }
+
+        if (
+            summary.status === "COMPLETED" ||
+            summary.status === "COMPLETED_WITH_ERRORS"
+        ) {
+            await createAuditLog({
+                userId: req.user.id,
+                action: "IMPORT",
+                entity: "StudentImportBatch",
+                entityId: batch.id,
+                description: `Imported students from ${batch.fileName}`,
+                newData: {
+                    batchId: batch.id,
+                    fileName: batch.fileName,
+                    status: summary.status,
+                    totalRows: summary.totalRows,
+                    successfulRows: summary.successfulRows,
+                    failedRows: summary.failedRows,
+                },
+                ipAddress: req.ip,
+            });
         }
 
         const failedRows = await prisma.academicImportRow.findMany({

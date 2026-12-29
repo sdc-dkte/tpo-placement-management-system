@@ -4,6 +4,7 @@ const {
 } = require("../services/eligibility.service");
 const bcrypt = require("bcrypt");
 const { Prisma } = require("@prisma/client");
+const { createAuditLog } = require("../services/auditLog.service");
 
 
 const PATHWAYS = ["HSC", "DIPLOMA"];
@@ -178,7 +179,7 @@ const createStudent = async (req, res) => {
 
         const passwordHash = await bcrypt.hash(normalizedPRN, 12);
         const student = await prisma.$transaction(async (tx) => {
-            return tx.student.create({
+            const createdStudent = await tx.student.create({
                 data: {
                     PRN: normalizedPRN,
 
@@ -239,6 +240,34 @@ const createStudent = async (req, res) => {
                     }
                 }
             });
+
+            await createAuditLog({
+                userId: req.user.id,
+                action: "CREATE",
+                entity: "Student",
+                entityId: createdStudent.id,
+                description: `Created student ${createdStudent.PRN}`,
+                newData: {
+                    PRN: createdStudent.PRN,
+                    departmentId: createdStudent.departmentId,
+                    graduationYear: createdStudent.graduationYear,
+                    academicPathway: createdStudent.academicPathway,
+                    CGPA: createdStudent.CGPA,
+                    tenthPercentage: createdStudent.tenthPercentage,
+                    twelfthPercentage: createdStudent.twelfthPercentage,
+                    diplomaPercentage: createdStudent.diplomaPercentage,
+                    activeBacklogs: createdStudent.activeBacklogs,
+                    user: {
+                        id: createdStudent.user.id,
+                        name: createdStudent.user.name,
+                        email: createdStudent.user.email,
+                        role: createdStudent.user.role
+                    }
+                },
+                ipAddress: req.ip,
+            }, tx);
+
+            return createdStudent;
         });
 
         return res.status(201).json({
@@ -926,7 +955,7 @@ const updateStudent = async (req, res) => {
                 data: userData,
             });
 
-            return tx.student.update({
+            const updatedStudent = await tx.student.update({
                 where: { id: studentId },
                 data: studentData,
                 select: {
@@ -949,7 +978,51 @@ const updateStudent = async (req, res) => {
                     },
                 },
             });
+
+            await createAuditLog({
+                userId: req.user.id,
+                action: "UPDATE",
+                entity: "Student",
+                entityId: updatedStudent.id,
+                description: `Updated student ${updatedStudent.PRN}`,
+                oldData: {
+                    PRN: existing.PRN,
+                    departmentId: existing.departmentId,
+                    graduationYear: existing.graduationYear,
+                    academicPathway: existing.academicPathway,
+                    CGPA: existing.CGPA,
+                    tenthPercentage: existing.tenthPercentage,
+                    twelfthPercentage: existing.twelfthPercentage,
+                    diplomaPercentage: existing.diplomaPercentage,
+                    activeBacklogs: existing.activeBacklogs,
+                    user: {
+                        id: existing.user.id,
+                        name: existing.user.name,
+                        email: existing.user.email,
+                    },
+                },
+                newData: {
+                    PRN: updatedStudent.PRN,
+                    departmentId: updatedStudent.departmentId,
+                    graduationYear: updatedStudent.graduationYear,
+                    academicPathway: updatedStudent.academicPathway,
+                    CGPA: updatedStudent.CGPA,
+                    tenthPercentage: updatedStudent.tenthPercentage,
+                    twelfthPercentage: updatedStudent.twelfthPercentage,
+                    diplomaPercentage: updatedStudent.diplomaPercentage,
+                    activeBacklogs: updatedStudent.activeBacklogs,
+                    user: {
+                        id: updatedStudent.user.id,
+                        name: updatedStudent.user.name,
+                        email: updatedStudent.user.email,
+                    },
+                },
+                ipAddress: req.ip,
+            }, tx);
+
+            return updatedStudent;
         });
+
 
         return res.status(200).json({
             success: true,

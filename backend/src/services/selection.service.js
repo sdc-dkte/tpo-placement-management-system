@@ -1,10 +1,14 @@
 
 const { evaluateStudentEligibility } = require("./eligibility.service");
+const { createAuditLog } = require("./auditLog.service");
 
 const failWith = (code, extra = {}) =>
     Object.assign(new Error(code), { code, ...extra });
 
-async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
+async function createOfficialSelection(
+    tx,
+    { studentId, driveId, packageLPA, userId, ipAddress }
+) {
     // 1. Check whether the student already has an active official selection.
     const duplicate = await tx.studentSelection.findFirst({
         where: {
@@ -78,10 +82,7 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
 
     const isExceptionApproved = exception !== null;
 
-
     // 6. Recalculate eligibility using current transaction data.
-    // An active approved exception can override eligibility criteria,
-    // but cannot override the inactive-account or single-offer restrictions.
     const eligibility = evaluateStudentEligibility(
         student,
         drive.eligibilityCriteria,
@@ -97,7 +98,7 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
     }
 
     // 7. Create official selection.
-    return tx.studentSelection.create({
+    const selection = await tx.studentSelection.create({
         data: {
             studentId,
             driveId,
@@ -105,6 +106,24 @@ async function createOfficialSelection(tx, { studentId, driveId, packageLPA }) {
             packageLPA,
         },
     });
+
+    // 8. Record approval in the same transaction.
+    await createAuditLog({
+        userId,
+        action: "APPROVE",
+        entity: "StudentSelection",
+        entityId: selection.id,
+        description: `Approved student selection ${selection.id}`,
+        newData: {
+            studentId,
+            driveId,
+            status: selection.status,
+            packageLPA: selection.packageLPA,
+        },
+        ipAddress,
+    }, tx);
+
+    return selection;
 }
 
 module.exports = { createOfficialSelection };
