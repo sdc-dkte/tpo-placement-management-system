@@ -1,15 +1,7 @@
 import React from "react";
 import { Globe, BriefcaseBusiness, CalendarDays, ArrowUpRight } from "lucide-react";
 import { motion as Motion } from "framer-motion";
-
-function getInitials(name = "") {
-    return name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() || "")
-        .join("");
-}
+import CompanyAvatar from "./CompanyAvatar";
 
 export default function CompanyCard({ company, onView }) {
     const {
@@ -29,9 +21,7 @@ export default function CompanyCard({ company, onView }) {
         >
             <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 shrink-0 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-sm font-bold text-slate-700">
-                        {getInitials(name)}
-                    </div>
+                    <CompanyAvatar name={name} size="md" />
 
                     <div className="min-w-0">
                         <h3 className="text-sm font-semibold text-gray-900 truncate">

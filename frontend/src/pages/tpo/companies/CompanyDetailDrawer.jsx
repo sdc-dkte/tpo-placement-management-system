@@ -26,6 +26,7 @@ import {
 
 import { useDialogModal } from "../../../hooks/useDialogModal";
 import { DriveStatusBadge } from "../../../components/console/ConsoleUI";
+import CompanyAvatar from "./CompanyAvatar";
 
 const TABS = [
     { id: "roles", label: "Job Roles", icon: BriefcaseBusiness },
@@ -34,15 +35,6 @@ const TABS = [
 ];
 
 const PAGE_SIZE = 10;
-
-function getInitials(name = "") {
-    return name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() || "")
-        .join("");
-}
 
 function formatPackage(value) {
     if (value === null || value === undefined || value === "") return "—";
@@ -849,9 +841,7 @@ export default function CompanyDetailDrawer({
                     <>
                         <div className="px-5 py-5 border-b border-[#E5E7EB]">
                             <div className="flex items-start gap-3">
-                                <div className="w-12 h-12 shrink-0 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-sm font-bold text-slate-700">
-                                    {getInitials(details.name)}
-                                </div>
+                                <CompanyAvatar name={details.name} size="lg" />
 
                                 <div className="flex-1 min-w-0">
                                     <h3 className="text-lg font-bold text-gray-900 break-words">
