@@ -25,6 +25,13 @@ export async function getMeApi(token) {
   });
 }
 
+export async function changePasswordApi({ currentPassword, newPassword }) {
+  return apiClient('/auth/change-password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
+}
+
 /**
  * Revoke current session token on backend.
  * @returns {Promise<{ success: boolean, message: string }>}

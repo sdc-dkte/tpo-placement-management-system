@@ -6,6 +6,7 @@ import {
   Building2,
   Users,
   BarChart3,
+  Settings,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -42,6 +43,11 @@ const NAV_ITEMS = [
     label: "Analytics & reports",
     path: "/analytics",
     icon: BarChart3,
+  },
+  {
+    label: "Settings",
+    path: "/settings",
+    icon: Settings,
   },
 ];
 

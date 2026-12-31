@@ -11,6 +11,7 @@ import TpoDriveDetailPage from './pages/tpo/drives/TpoDriveDetailPage';
 import TpoCompaniesPage from './pages/tpo/TpoCompaniesPage';
 import StudentDirectoryPage from './pages/tpo/student-directory/StudentDirectoryPage';
 import TpoAnalyticsPage from './pages/tpo/TpoAnalyticsPage';
+import TpoSettingsPage from './pages/tpo/TpoSettingsPage';
 import StudentDossierPage from './pages/student/StudentDossierPage';
 import StudentDrivesPage from './pages/student/StudentDrivesPage';
 import StudentGuidePage from './pages/student/StudentGuidePage';
@@ -51,6 +52,7 @@ function AppRoutes() {
                 <Route path="/companies" element={<TpoCompaniesPage />} />
                 <Route path="/students" element={<StudentDirectoryPage />} />
                 <Route path="/analytics" element={<TpoAnalyticsPage />} />
+                <Route path="/settings" element={<TpoSettingsPage />} />
 
                 {/* /tpo/* aliases for backwards compatibility */}
                 <Route path="/tpo" element={<Navigate to="/dashboard" replace />} />
@@ -59,6 +61,7 @@ function AppRoutes() {
                 <Route path="/tpo/drives" element={<Navigate to="/drives" replace />} />
                 <Route path="/tpo/companies" element={<Navigate to="/companies" replace />} />
                 <Route path="/tpo/analytics" element={<Navigate to="/analytics" replace />} />
+                <Route path="/tpo/settings" element={<Navigate to="/settings" replace />} />
               </Route>
             </Route>
 

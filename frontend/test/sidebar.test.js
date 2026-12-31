@@ -75,6 +75,7 @@ test("collapsed sidebar renders narrow icon-only rail with logos and accessible 
   assert.match(html, /aria-label="Company directory"/);
   assert.match(html, /aria-label="Student directory"/);
   assert.match(html, /aria-label="Analytics &amp; reports"/);
+  assert.match(html, /aria-label="Settings"/);
   assert.match(html, /aria-label="Sign out"/);
   assert.match(html, /title="Farooq Shaikh \(tpo@dkte\.ac\.in\)"/);
   assert.match(html, />FS</);
