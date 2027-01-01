@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, checkSession } from "./client";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
@@ -85,6 +85,8 @@ async function postStudentBatchCsv(endpoint, file) {
     success: false,
     message: "Invalid response from server.",
   }));
+
+  checkSession(response);
 
   if (!response.ok) {
     const error = new Error(
@@ -199,6 +201,8 @@ async function openOrDownloadDocument(documentId, fileName, mode = "download") {
       },
     }
   );
+
+  checkSession(response);
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
@@ -370,6 +374,8 @@ export async function uploadMyDocumentApi(file, documentType = "RESUME") {
     success: false,
     message: "Invalid response from server.",
   }));
+
+  checkSession(response);
 
   if (!response.ok) {
     const error = new Error(

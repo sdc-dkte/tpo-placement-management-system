@@ -4,6 +4,14 @@
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+// If the login has expired, clear it and tell the app
+export function checkSession(response) {
+  if (response.status === 401 && localStorage.getItem('tpo_auth_token')) {
+    localStorage.removeItem('tpo_auth_token');
+    window.dispatchEvent(new Event('session-expired'));
+  }
+}
+
 export async function apiClient(endpoint, { body, headers = {}, token, ...customConfig } = {}) {
   const config = {
     method: body ? 'POST' : 'GET',
@@ -25,6 +33,8 @@ export async function apiClient(endpoint, { body, headers = {}, token, ...custom
 
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const response = await fetch(`${API_BASE}${normalizedEndpoint}`, config);
+
+  checkSession(response);
 
   const data = await response.json().catch(() => ({
     success: false,

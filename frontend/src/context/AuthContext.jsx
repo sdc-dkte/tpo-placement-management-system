@@ -10,6 +10,17 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
 
+  // Go to logged-out state when the API says the login has expired
+  useEffect(() => {
+    const handleExpired = () => {
+      setToken(null);
+      setUser(null);
+    };
+
+    window.addEventListener('session-expired', handleExpired);
+    return () => window.removeEventListener('session-expired', handleExpired);
+  }, []);
+
   // Re-hydrate session on mount if token exists
   useEffect(() => {
     let isMounted = true;
@@ -34,8 +45,11 @@ export function AuthProvider({ children }) {
       } catch (err) {
         console.warn('Session hydration failed:', err.message);
         if (isMounted) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          setToken(null);
+          // Delete the token only if the server rejected it
+          if (err.status === 401 || err.status === 403) {
+            localStorage.removeItem(TOKEN_STORAGE_KEY);
+            setToken(null);
+          }
           setUser(null);
         }
       } finally {
