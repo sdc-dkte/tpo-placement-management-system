@@ -1,7 +1,4 @@
-
-import { apiClient, checkSession } from "./client";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+import { apiClient, apiFetch } from "./client";
 
 /**
  * Validate academic batch format.
@@ -103,19 +100,7 @@ async function downloadReportApi(format, params = {}) {
   }
 
   const query = buildReportQuery(params);
-  const token = localStorage.getItem("tpo_auth_token");
-
-  const response = await fetch(
-    `${API_BASE}/reports/export/${format}?${query.toString()}`,
-    {
-      method: "GET",
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    }
-  );
-
-  checkSession(response);
+  const response = await apiFetch(`/reports/export/${format}?${query.toString()}`);
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);

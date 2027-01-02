@@ -1,6 +1,4 @@
-import { apiClient, checkSession } from "./client";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+import { apiClient, apiFetch } from "./client";
 
 /**
  * Fetch paginated, filtered, and searched students for TPO roster.
@@ -72,21 +70,12 @@ async function postStudentBatchCsv(endpoint, file) {
   const formData = new FormData();
   formData.append("file", file);
 
-  const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    method: "POST",
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: formData,
-  });
+  const response = await apiFetch(endpoint, { method: "POST", body: formData });
 
   const data = await response.json().catch(() => ({
     success: false,
     message: "Invalid response from server.",
   }));
-
-  checkSession(response);
 
   if (!response.ok) {
     const error = new Error(
@@ -191,18 +180,7 @@ export async function getStudentDocumentsApi(studentId) {
 }
 
 async function openOrDownloadDocument(documentId, fileName, mode = "download") {
-  const token = localStorage.getItem("tpo_auth_token");
-
-  const response = await fetch(
-    `${API_BASE}/documents/${documentId}/download`,
-    {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    }
-  );
-
-  checkSession(response);
+  const response = await apiFetch(`/documents/${documentId}/download`);
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
@@ -361,21 +339,12 @@ export async function uploadMyDocumentApi(file, documentType = "RESUME") {
   formData.append("file", file);
   formData.append("documentType", normalizedType);
 
-  const token = localStorage.getItem("tpo_auth_token");
-  const response = await fetch(`${API_BASE}/documents/student`, {
-    method: "POST",
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: formData,
-  });
+  const response = await apiFetch("/documents/student", { method: "POST", body: formData });
 
   const data = await response.json().catch(() => ({
     success: false,
     message: "Invalid response from server.",
   }));
-
-  checkSession(response);
 
   if (!response.ok) {
     const error = new Error(
