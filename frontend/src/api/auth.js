@@ -9,6 +9,7 @@ import { apiClient } from './client';
 export async function loginApi({ email, password, role }) {
   return apiClient('/auth/login', {
     method: 'POST',
+    token: null,
     body: { email, password, role },
   });
 }
@@ -29,9 +30,10 @@ export async function getMeApi(token) {
  * Revoke current session token on backend.
  * @returns {Promise<{ success: boolean, message: string }>}
  */
-export async function logoutApi() {
+export async function logoutApi(token) {
   try {
     return await apiClient('/auth/logout', {
+      token,
       method: 'POST',
     });
   } catch (error) {

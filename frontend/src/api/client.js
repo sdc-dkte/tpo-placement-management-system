@@ -1,30 +1,28 @@
-/**
- * Centralized API client for DKTE Placement Management System.
- */
+import { clearSession, getSessionToken } from './session';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
-export async function apiClient(endpoint, { body, headers = {}, token, ...customConfig } = {}) {
-  const config = {
-    method: body ? 'POST' : 'GET',
-    ...customConfig,
+export async function apiFetch(endpoint, { token = getSessionToken(), headers = {}, ...config } = {}) {
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...config,
     headers: {
-      'Content-Type': 'application/json',
       ...headers,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-  };
+  });
 
-  const activeToken = token || localStorage.getItem('tpo_auth_token');
-  if (activeToken) {
-    config.headers.Authorization = `Bearer ${activeToken}`;
-  }
+  if (response.status === 401) clearSession(token);
+  return response;
+}
 
-  if (body) {
-    config.body = JSON.stringify(body);
-  }
-
-  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const response = await fetch(`${API_BASE}${normalizedEndpoint}`, config);
+export async function apiClient(endpoint, { body, headers = {}, ...config } = {}) {
+  const response = await apiFetch(endpoint, {
+    method: body ? 'POST' : 'GET',
+    ...config,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
 
   const data = await response.json().catch(() => ({
     success: false,
